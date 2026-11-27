@@ -549,10 +549,11 @@ module SpatialDiscretization
          implicit none
          type(Face)   , intent(inout) :: f
          integer       :: i, j
-         real(kind=RP) :: inv_flux(1:NCONS,0:f % Nf(1),0:f % Nf(2))
+         real(kind=RP) :: inv_fluxL(1:NCONS,0:f % Nf(1),0:f % Nf(2))
+         real(kind=RP) :: inv_fluxR(1:NCONS,0:f % Nf(1),0:f % Nf(2))
          real(kind=RP) :: visc_flux(1:NCONS)
-         real(kind=RP) :: flux(1:NCONS,0:f % Nf(1),0:f % Nf(2))
-         integer       :: Sidearray(2)
+         real(kind=RP) :: fluxL(1:NCONS,0:f % Nf(1),0:f % Nf(2))
+         real(kind=RP) :: fluxR(1:NCONS,0:f % Nf(1),0:f % Nf(2))
 !
 !        --------------
 !        Viscous fluxes
@@ -574,21 +575,24 @@ module SpatialDiscretization
                                   nHat   = f % geom % normal(:,i,j), &
                                   t1     = f % geom % t1(:,i,j), &
                                   t2     = f % geom % t2(:,i,j), &
-                                  flux   = inv_flux(:,i,j) )
+                                  fL     = inv_fluxL(:,i,j), &
+                                  fR     = inv_fluxR(:,i,j) )
 !
 !              Multiply by the Jacobian
 !              ------------------------
-               flux(:,i,j) = ( inv_flux(:,i,j) - visc_flux) * f % geom % jacobian(i,j)
+               fluxL(:,i,j) = ( inv_fluxL(:,i,j) - visc_flux) * f % geom % jacobian(i,j)
+               fluxR(:,i,j) = ( inv_fluxR(:,i,j) - visc_flux) * f % geom % jacobian(i,j)
 
             end do
          end do
 !
-!        ---------------------------
-!        Return the flux to elements
-!        ---------------------------
+!        ---------------------------------------------------------------
+!        Return the flux to elements: each side gets its own flux (equal
+!        for conservative solvers). The sign of side 2 is set by the face.
+!        ---------------------------------------------------------------
 !
-         Sidearray = (/1,2/)
-         call f % ProjectFluxToElements(NCONS, flux, Sidearray)
+         call f % ProjectFluxToElements(NCONS, fluxL, (/1, HMESH_NONE/))
+         call f % ProjectFluxToElements(NCONS, fluxR, (/2, HMESH_NONE/))
 
       end subroutine computeElementInterfaceFlux
 
@@ -599,10 +603,9 @@ module SpatialDiscretization
          type(Face)   , intent(inout) :: f
          integer       :: i, j
          integer       :: thisSide
-         real(kind=RP) :: inv_flux(1:NCONS,0:f % Nf(1),0:f % Nf(2))
+         real(kind=RP) :: inv_flux(1:NCONS,0:f % Nf(1),0:f % Nf(2),2)
          real(kind=RP) :: visc_flux(1:NCONS)
          real(kind=RP) :: flux(1:NCONS,0:f % Nf(1),0:f % Nf(2))
-         integer       :: Sidearray(2)
 !
 !        ---------------------------
 !        Artificial viscosity fluxes
@@ -628,11 +631,21 @@ module SpatialDiscretization
                                   nHat   = f % geom % normal(:,i,j), &
                                   t1     = f % geom % t1(:,i,j), &
                                   t2     = f % geom % t2(:,i,j), &
-                                  flux   = inv_flux(:,i,j) )
+                                  fL     = inv_flux(:,i,j,1), &
+                                  fR     = inv_flux(:,i,j,2) )
+            end do
+         end do
+!
+!        Only the flux of the local side is needed
+!        -----------------------------------------
+         thisSide = maxloc(f % elementIDs, dim = 1)
+
+         do j = 0, f % Nf(2)
+            do i = 0, f % Nf(1)
 !
 !              Multiply by the Jacobian
 !              ------------------------
-               flux(:,i,j) = ( inv_flux(:,i,j) - visc_flux) * f % geom % jacobian(i,j) 
+               flux(:,i,j) = ( inv_flux(:,i,j,thisSide) - visc_flux) * f % geom % jacobian(i,j)
 
             end do
          end do
@@ -641,10 +654,7 @@ module SpatialDiscretization
 !        Return the flux to elements: The sign in eR % storage % FstarB has already been accouted.
 !        ---------------------------
 !
-         thisSide = maxloc(f % elementIDs, dim = 1)
-
-         Sidearray = (/thisSide, HMESH_NONE/)
-         call f % ProjectFluxToElements(NCONS, flux, Sidearray )
+         call f % ProjectFluxToElements(NCONS, flux, (/thisSide, HMESH_NONE/))
 
       end subroutine ComputeMPIFaceFlux
 
@@ -669,10 +679,10 @@ INTEGER                         :: i, j
 !
       INTEGER, DIMENSION(2)           :: N
       REAL(KIND=RP)                   :: inv_flux(NCONS)
+      REAL(KIND=RP)                   :: inv_fluxR(NCONS)     ! flux of the exterior state, not used
       real(kind=RP)                   :: visc_flux(NCONS)
       real(kind=RP)                   :: fStar(NCONS, 0:f % Nf(1), 0: f % Nf(2))
       real(kind=RP)                   :: fv_3d(NCONS,NDIM)
-      integer                         :: Sidearray(2)
 
 !
 !     -------------------
@@ -702,14 +712,14 @@ INTEGER                         :: i, j
                                nHat   = f % geom % normal(:,i,j), &
                                t1     = f % geom % t1(:,i,j), &
                                t2     = f % geom % t2(:,i,j), &
-                               flux   = inv_flux)
+                               fL     = inv_flux, &
+                               fR     = inv_fluxR)
 
             fStar(:,i,j) = (inv_flux - visc_flux ) * f % geom % jacobian(i,j)
          end do
       end do
 
-      Sidearray = (/1, HMESH_NONE/)
-      call f % ProjectFluxToElements(NCONS, fStar, Sidearray)
+      call f % ProjectFluxToElements(NCONS, fStar, (/1, HMESH_NONE/))
 
       end subroutine computeBoundaryFlux
 

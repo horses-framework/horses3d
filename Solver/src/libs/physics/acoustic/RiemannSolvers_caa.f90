@@ -11,9 +11,11 @@ module RiemannSolvers_CAAKeywordsModule
      character(len=KEYWORD_LENGTH), parameter :: RIEMANN_CENTRAL_NAME    = "central"
      character(len=KEYWORD_LENGTH), parameter :: RIEMANN_LXF_NAME        = "lax-friedrichs"
      character(len=KEYWORD_LENGTH), parameter :: RIEMANN_EXACT_NAME      = "exact"
+     character(len=KEYWORD_LENGTH), parameter :: RIEMANN_EXACT_HET_NAME  = "exact-heterogeneous"
+     character(len=KEYWORD_LENGTH), parameter :: RIEMANN_EXACT_SUP_NAME  = "exact-supersonic"
 
      enum, bind(C)
-        enumerator :: RIEMANN_LXF = 1, RIEMANN_CENTRAL, RIEMANN_EXACT
+        enumerator :: RIEMANN_LXF = 1, RIEMANN_CENTRAL, RIEMANN_EXACT, RIEMANN_EXACT_HET, RIEMANN_EXACT_SUP
      end enum
 
 end module RiemannSolvers_CAAKeywordsModule
@@ -35,7 +37,7 @@ module RiemannSolvers_CAA
    public RiemannSolver
 
    abstract interface
-      subroutine RiemannSolverFCN(QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, flux)
+      subroutine RiemannSolverFCN(QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, fL, fR)
          use SMConstants
          use PhysicsStorage_CAA
          real(kind=RP), intent(in)       :: QLeft(1:NCONS)
@@ -45,7 +47,8 @@ module RiemannSolvers_CAA
          real(kind=RP), intent(in)       :: nHat(1:NDIM)
          real(kind=RP), intent(in)       :: t1(1:NDIM)
          real(kind=RP), intent(in)       :: t2(1:NDIM)
-         real(kind=RP), intent(out)      :: flux(1:NCONS)
+         real(kind=RP), intent(out)      :: fL(1:NCONS)   !< numerical flux returned to the left element
+         real(kind=RP), intent(out)      :: fR(1:NCONS)   !< numerical flux returned to the right element (nHat from L to R)
       end subroutine RiemannSolverFCN
    end interface
 
@@ -95,6 +98,14 @@ module RiemannSolvers_CAA
             case (RIEMANN_EXACT_NAME)
                RiemannSolver => ExactRiemannSolver
                whichRiemannSolver = RIEMANN_EXACT
+
+            case (RIEMANN_EXACT_HET_NAME)
+               RiemannSolver => ExactHeterogeneousRiemannSolver
+               whichRiemannSolver = RIEMANN_EXACT_HET
+
+            case (RIEMANN_EXACT_SUP_NAME)
+               RiemannSolver => ExactSupersonicRiemannSolver
+               whichRiemannSolver = RIEMANN_EXACT_SUP
 
             case (RIEMANN_CENTRAL_NAME)
                RiemannSolver => CentralRiemannSolver
@@ -154,6 +165,12 @@ module RiemannSolvers_CAA
          case (RIEMANN_EXACT)
             write(STD_OUT,'(30X,A,A30,A)') "->","Riemann solver: ","Exact (homogeneous APE)"
 
+         case (RIEMANN_EXACT_HET)
+            write(STD_OUT,'(30X,A,A30,A)') "->","Riemann solver: ","Exact (heterogeneous APE)"
+
+         case (RIEMANN_EXACT_SUP)
+            write(STD_OUT,'(30X,A,A30,A)') "->","Riemann solver: ","Exact (supersonic base flow)"
+
          end select
 
       end subroutine DescribeRiemannSolver
@@ -165,14 +182,15 @@ module RiemannSolvers_CAA
 !
 !///////////////////////////////////////////////////////////////////////////////////////////
 !
-      subroutine CentralRiemannSolver(QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, flux)
+      subroutine CentralRiemannSolver(QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, fL, fR)
          implicit none
          real(kind=RP), intent(in)       :: QLeft(1:NCONS)
          real(kind=RP), intent(in)       :: QRight(1:NCONS)
          real(kind=RP), intent(in)       :: QbaseL(1:NCONSB)
          real(kind=RP), intent(in)       :: QbaseR(1:NCONSB)
          real(kind=RP), intent(in)       :: nHat(1:NDIM), t1(NDIM), t2(NDIM)
-         real(kind=RP), intent(out)      :: flux(1:NCONS)
+         real(kind=RP), intent(out)      :: fL(1:NCONS)   !< numerical flux returned to the left element
+         real(kind=RP), intent(out)      :: fR(1:NCONS)   !< numerical flux returned to the right element (nHat from L to R)
 !
 !        ---------------
 !        Local variables
@@ -190,19 +208,24 @@ module RiemannSolvers_CAA
 !
 !        Perform the average using the averaging function
 !        ------------------------------------------------
-         call StandardAverage(QLRot, QRRot, QbaseLRot, QbaseRRot, flux)
+         call StandardAverage(QLRot, QRRot, QbaseLRot, QbaseRRot, fL)
 !
 !        ************************************************
 !        Return momentum equations to the cartesian frame
 !        ************************************************
 !
-         flux(2:4) = nHat*flux(2) + t1*flux(3) + t2*flux(4)
+         fL(2:4) = nHat*fL(2) + t1*fL(3) + t2*fL(4)
+
+!
+!        Conservative flux: the same value is returned to both sides
+!        -------------------------------------------------------------
+         fR = fL
 
       end subroutine CentralRiemannSolver
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE LxFRiemannSolver( QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, flux )
+      SUBROUTINE LxFRiemannSolver( QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, fL, fR)
          implicit none
 !
 !        ---------
@@ -216,7 +239,8 @@ module RiemannSolvers_CAA
          real(kind=RP), intent(in)       :: nHat(1:NDIM)
          real(kind=RP), intent(in)       :: t1(1:NDIM)
          real(kind=RP), intent(in)       :: t2(1:NDIM)
-         real(kind=RP), intent(out)      :: flux(1:NCONS)
+         real(kind=RP), intent(out)      :: fL(1:NCONS)   !< numerical flux returned to the left element
+         real(kind=RP), intent(out)      :: fR(1:NCONS)   !< numerical flux returned to the right element (nHat from L to R)
 !
 !        ---------------
 !        Local Variables
@@ -243,7 +267,7 @@ module RiemannSolvers_CAA
 !
 !        Perform the average using the averaging function
 !        ------------------------------------------------
-         call StandardAverage(QLRot, QRRot, QbaseLRot, QbaseRRot, flux)
+         call StandardAverage(QLRot, QRRot, QbaseLRot, QbaseRRot, fL)
 !
 !        Compute the Lax-Friedrichs stabilization
 !        ----------------------------------------
@@ -251,19 +275,24 @@ module RiemannSolvers_CAA
 !
 !        Compute the flux: apply the lambda stabilization here.
 !        ----------------
-         flux = flux - lambdaStab * stab
+         fL = fL - lambdaStab * stab
 !
 !        ************************************************
 !        Return momentum equations to the cartesian frame
 !        ************************************************
 !
-         flux(2:4) = nHat*flux(2) + t1*flux(3) + t2*flux(4)
+         fL(2:4) = nHat*fL(2) + t1*fL(3) + t2*fL(4)
+
+!
+!        Conservative flux: the same value is returned to both sides
+!        -------------------------------------------------------------
+         fR = fL
 
       END SUBROUTINE LxFRiemannSolver
 !
 !     ////////////////////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE ExactRiemannSolver( QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, flux )
+      SUBROUTINE ExactRiemannSolver( QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, fL, fR)
 !
 !        **********************************************************************************************
 !           Exact upwind (Godunov) flux of the APE-1/4 in a homogeneous medium with mean flow
@@ -283,7 +312,7 @@ module RiemannSolvers_CAA
 !
 !           {{F_n}} uses the base flow of each side (consistent with the volume flux). |P_n| uses the
 !           arithmetic mean of the two base states; when they are equal the flux is exact.
-!           Supersonic normal mean flow (|M_n| >= 1): full upwinding, F* = F_n(q_L) or F_n(q_R).
+!           Valid for subsonic normal mean flow, |M_n| < 1. Supersonic faces: ExactSupersonicRiemannSolver.
 !        **********************************************************************************************
 !
          IMPLICIT NONE
@@ -299,7 +328,8 @@ module RiemannSolvers_CAA
          real(kind=RP), intent(in)       :: nHat(1:NDIM)
          real(kind=RP), intent(in)       :: t1(1:NDIM)
          real(kind=RP), intent(in)       :: t2(1:NDIM)
-         real(kind=RP), intent(out)      :: flux(1:NCONS)
+         real(kind=RP), intent(out)      :: fL(1:NCONS)   !< numerical flux returned to the left element
+         real(kind=RP), intent(out)      :: fR(1:NCONS)   !< numerical flux returned to the right element (nHat from L to R)
 !
 !        ---------------
 !        Local Variables
@@ -307,7 +337,7 @@ module RiemannSolvers_CAA
 !
          real(kind=RP) :: QLRot(NCONS), QRRot(NCONS)
          real(kind=RP) :: QbaseLRot(NCONSB), QbaseRRot(NCONSB)
-         real(kind=RP) :: rho0, c0, Z0, Un, Ut1, Ut2, Mn
+         real(kind=RP) :: rho0, c0, Z0, Un, Ut1, Ut2
          real(kind=RP) :: dp, dun, dut1, dut2
          real(kind=RP) :: stab(NCONS)
 !
@@ -326,46 +356,202 @@ module RiemannSolvers_CAA
          Ut1  = 0.5_RP * (QbaseLRot(IBV) + QbaseRRot(IBV))
          Ut2  = 0.5_RP * (QbaseLRot(IBW) + QbaseRRot(IBW))
          Z0   = rho0 * c0
-         Mn   = Un / c0
-
-         if ( Mn .ge. 1.0_RP ) then
 !
-!           All waves right-going
-!           ---------------------
-            call APEFlux1D(QLRot, flux, Qbase=QbaseLRot)
+!        Average minus the exact |P_n| penalization
+!        ------------------------------------------
+         call StandardAverage(QLRot, QRRot, QbaseLRot, QbaseRRot, fL)
 
-         else if ( Mn .le. -1.0_RP ) then
-!
-!           All waves left-going
-!           --------------------
-            call APEFlux1D(QRRot, flux, Qbase=QbaseRRot)
+         dp   = QRRot(ICAAP) - QLRot(ICAAP)
+         dun  = QRRot(ICAAU) - QLRot(ICAAU)
+         dut1 = QRRot(ICAAV) - QLRot(ICAAV)
+         dut2 = QRRot(ICAAW) - QLRot(ICAAW)
 
-         else
-!
-!           Subsonic: average minus the exact |P_n| penalization
-!           ----------------------------------------------------
-            call StandardAverage(QLRot, QRRot, QbaseLRot, QbaseRRot, flux)
+         stab          = 0.0_RP
+         stab(ICAAU)   = 0.5_RP * ( Un * dp / Z0 + c0 * dun )
+         stab(ICAAP)   = 0.5_RP * ( c0 * dp + Z0 * ( Un * dun + Ut1 * dut1 + Ut2 * dut2 ) )
 
-            dp   = QRRot(ICAAP) - QLRot(ICAAP)
-            dun  = QRRot(ICAAU) - QLRot(ICAAU)
-            dut1 = QRRot(ICAAV) - QLRot(ICAAV)
-            dut2 = QRRot(ICAAW) - QLRot(ICAAW)
-
-            stab          = 0.0_RP
-            stab(ICAAU)   = 0.5_RP * ( Un * dp / Z0 + c0 * dun )
-            stab(ICAAP)   = 0.5_RP * ( c0 * dp + Z0 * ( Un * dun + Ut1 * dut1 + Ut2 * dut2 ) )
-
-            flux = flux - stab
-
-         end if
+         fL = fL - stab
 !
 !        ************************************************
 !        Return momentum equations to the cartesian frame
 !        ************************************************
 !
-         flux(2:4) = nHat*flux(2) + t1*flux(3) + t2*flux(4)
+         fL(2:4) = nHat*fL(2) + t1*fL(3) + t2*fL(4)
+
+!
+!        Conservative flux: the same value is returned to both sides
+!        -------------------------------------------------------------
+         fR = fL
 
       END SUBROUTINE ExactRiemannSolver
+!
+!     ////////////////////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE ExactHeterogeneousRiemannSolver( QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, fL, fR)
+!
+!        **********************************************************************************************
+!           Exact upwind flux of the APE-1/4 across a face where the medium (rho0, c0) and the mean
+!           flow U0 may be discontinuous ("Exact Upwind Riemann Solver for
+!           the APE in Heterogeneous Media").
+!
+!           Material-normalized fluxes on each side s = L, R (rotation invariant, no t1, t2 needed):
+!
+!              G1_s = u_n' + U_n,s p' / K_s         = F_p,s / K_s       (K_s = rho_s c_s^2)
+!              G2_s = p'   + rho_s U0_s . u'        = rho_s F_u,s       (Bernoulli scalar)
+!
+!           Interface conditions [G1] = [G2] = 0 (energy conserving, material interface) and the
+!           incoming invariants G2 + Z_L G1 (from L) and G2 - Z_R G1 (from R), Z_s = rho_s c_s:
+!
+!              G1* = ( Z_L G1_L + Z_R G1_R - [G2] ) / (Z_L + Z_R)
+!              G2* = ( Z_R G2_L + Z_L G2_R - Z_L Z_R [G1] ) / (Z_L + Z_R)
+!
+!           Each element gets the flux of its own medium at the shared interface values:
+!
+!              F_s* = ( 0, (G2*/rho_s) nHat, K_s G1* )      (state order rho', u', v', w', p')
+!
+!           fL /= fR when the medium jumps (non-conservative, well balanced: no correction when
+!           [G1] = [G2] = 0). With equal base states on both sides it reduces to ExactRiemannSolver.
+!           Valid for subsonic normal mean flow on both sides, |M_n,s| < 1. Supersonic faces:
+!           ExactSupersonicRiemannSolver.
+!        **********************************************************************************************
+!
+         IMPLICIT NONE
+!
+!        ---------
+!        Arguments
+!        ---------
+!
+         real(kind=RP), intent(in)       :: QLeft(1:NCONS)
+         real(kind=RP), intent(in)       :: QRight(1:NCONS)
+         real(kind=RP), intent(in)       :: QbaseL(1:NCONSB)
+         real(kind=RP), intent(in)       :: QbaseR(1:NCONSB)
+         real(kind=RP), intent(in)       :: nHat(1:NDIM)
+         real(kind=RP), intent(in)       :: t1(1:NDIM)
+         real(kind=RP), intent(in)       :: t2(1:NDIM)
+         real(kind=RP), intent(out)      :: fL(1:NCONS)   !< numerical flux returned to the left element
+         real(kind=RP), intent(out)      :: fR(1:NCONS)   !< numerical flux returned to the right element (nHat from L to R)
+!
+!        ---------------
+!        Local Variables
+!        ---------------
+!
+         real(kind=RP) :: rhoL, cL, KL, ZL, UnL, G1L, G2L
+         real(kind=RP) :: rhoR, cR, KR, ZR, UnR, G1R, G2R
+         real(kind=RP) :: G1s, G2s
+!
+!        Base state of each side
+!        -----------------------
+         rhoL = QbaseL(IBRHO)
+         rhoR = QbaseR(IBRHO)
+         cL   = sqrt(QbaseL(IBA2))
+         cR   = sqrt(QbaseR(IBA2))
+         KL   = rhoL * QbaseL(IBA2)
+         KR   = rhoR * QbaseR(IBA2)
+         ZL   = rhoL * cL
+         ZR   = rhoR * cR
+         UnL  = sum( QbaseL(IBU:IBW) * nHat )
+         UnR  = sum( QbaseR(IBU:IBW) * nHat )
+!
+!        Material-normalized fluxes
+!        --------------------------
+         G1L = sum( QLeft(ICAAU:ICAAW)  * nHat ) + UnL * QLeft(ICAAP)  / KL
+         G1R = sum( QRight(ICAAU:ICAAW) * nHat ) + UnR * QRight(ICAAP) / KR
+         G2L = QLeft(ICAAP)  + rhoL * sum( QbaseL(IBU:IBW) * QLeft(ICAAU:ICAAW)  )
+         G2R = QRight(ICAAP) + rhoR * sum( QbaseR(IBU:IBW) * QRight(ICAAU:ICAAW) )
+!
+!        Shared interface values
+!        -----------------------
+         G1s = ( ZL * G1L + ZR * G1R - (G2R - G2L) ) / (ZL + ZR)
+         G2s = ( ZR * G2L + ZL * G2R - ZL * ZR * (G1R - G1L) ) / (ZL + ZR)
+!
+!        Flux of each medium
+!        -------------------
+         fL(ICAARHO)     = 0.0_RP
+         fL(ICAAU:ICAAW) = (G2s / rhoL) * nHat
+         fL(ICAAP)       = KL * G1s
+
+         fR(ICAARHO)     = 0.0_RP
+         fR(ICAAU:ICAAW) = (G2s / rhoR) * nHat
+         fR(ICAAP)       = KR * G1s
+
+      END SUBROUTINE ExactHeterogeneousRiemannSolver
+!
+!     ////////////////////////////////////////////////////////////////////////////////////////
+!
+      SUBROUTINE ExactSupersonicRiemannSolver( QLeft, QRight, QbaseL, QbaseR, nHat, t1, t2, fL, fR)
+!
+!        **********************************************************************************************
+!           Exact flux of the APE-1/4 for supersonic normal mean flow, |M_n| > 1 at the face: all
+!           waves travel in the direction of U_n, so the interface state is the upwind one
+!           (theo/summary.tex, Remark "supersonic"). Valid for homogeneous and heterogeneous media,
+!           with the material-normalized fluxes of ExactHeterogeneousRiemannSolver:
+!
+!              G* = G_L  (U_n > 0),    G* = G_R  (U_n < 0),    U_n = mean normal base velocity
+!
+!              F_s* = ( 0, (G2*/rho_s) nHat, K_s G1* ),   s = L, R
+!
+!           The upwind element gets its own physical flux, F_L* = P_n,L q_L (U_n > 0); with equal
+!           base states fR = fL. Must only be used where |M_n| > 1: it is not upwind for subsonic
+!           faces, where ExactRiemannSolver or ExactHeterogeneousRiemannSolver must be used.
+!        **********************************************************************************************
+!
+         IMPLICIT NONE
+!
+!        ---------
+!        Arguments
+!        ---------
+!
+         real(kind=RP), intent(in)       :: QLeft(1:NCONS)
+         real(kind=RP), intent(in)       :: QRight(1:NCONS)
+         real(kind=RP), intent(in)       :: QbaseL(1:NCONSB)
+         real(kind=RP), intent(in)       :: QbaseR(1:NCONSB)
+         real(kind=RP), intent(in)       :: nHat(1:NDIM)
+         real(kind=RP), intent(in)       :: t1(1:NDIM)
+         real(kind=RP), intent(in)       :: t2(1:NDIM)
+         real(kind=RP), intent(out)      :: fL(1:NCONS)   !< numerical flux returned to the left element
+         real(kind=RP), intent(out)      :: fR(1:NCONS)   !< numerical flux returned to the right element (nHat from L to R)
+!
+!        ---------------
+!        Local Variables
+!        ---------------
+!
+         real(kind=RP) :: rhoL, KL, UnL, G1L, G2L
+         real(kind=RP) :: rhoR, KR, UnR, G1R, G2R
+         real(kind=RP) :: wL, G1s, G2s
+!
+!        Base state of each side
+!        -----------------------
+         rhoL = QbaseL(IBRHO)
+         rhoR = QbaseR(IBRHO)
+         KL   = rhoL * QbaseL(IBA2)
+         KR   = rhoR * QbaseR(IBA2)
+         UnL  = sum( QbaseL(IBU:IBW) * nHat )
+         UnR  = sum( QbaseR(IBU:IBW) * nHat )
+!
+!        Material-normalized fluxes
+!        --------------------------
+         G1L = sum( QLeft(ICAAU:ICAAW)  * nHat ) + UnL * QLeft(ICAAP)  / KL
+         G1R = sum( QRight(ICAAU:ICAAW) * nHat ) + UnR * QRight(ICAAP) / KR
+         G2L = QLeft(ICAAP)  + rhoL * sum( QbaseL(IBU:IBW) * QLeft(ICAAU:ICAAW)  )
+         G2R = QRight(ICAAP) + rhoR * sum( QbaseR(IBU:IBW) * QRight(ICAAU:ICAAW) )
+!
+!        Upwind interface values: weight 1 for the left side if U_n > 0, 0 otherwise
+!        ---------------------------------------------------------------------------
+         wL  = merge(1.0_RP, 0.0_RP, UnL + UnR > 0.0_RP)
+         G1s = wL * G1L + (1.0_RP - wL) * G1R
+         G2s = wL * G2L + (1.0_RP - wL) * G2R
+!
+!        Flux of each medium
+!        -------------------
+         fL(ICAARHO)     = 0.0_RP
+         fL(ICAAU:ICAAW) = (G2s / rhoL) * nHat
+         fL(ICAAP)       = KL * G1s
+
+         fR(ICAARHO)     = 0.0_RP
+         fR(ICAAU:ICAAW) = (G2s / rhoR) * nHat
+         fR(ICAAP)       = KR * G1s
+
+      END SUBROUTINE ExactSupersonicRiemannSolver
 !
 !////////////////////////////////////////////////////////////////////////////////////////////
 !
