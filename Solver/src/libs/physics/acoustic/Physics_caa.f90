@@ -172,9 +172,9 @@
 !
       REAL(KIND=Rp) :: u, v, w, p, a
 !      
-      u = ABS( Q(IBU) )
+      u = ABS( Qbase(IBU) )
       v = ABS( Qbase(IBV) )
-      w = ABS( Q(IBW) )
+      w = ABS( Qbase(IBW) )
       !p = Qbase(IBP)
       a = SQRT(Qbase(IBA2))
       
