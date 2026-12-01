@@ -161,8 +161,8 @@ module EllipticDiscretizationClass
 		 if (present(Level)) then
              locLevel = Level
 !$omp do schedule(runtime) private(eID)
-			 do lID = 1 , mesh % MLRK % MLIter(locLevel,ML_EIDN) 
-				eID = mesh % MLRK % MLIter_eIDN(lID)
+			 do lID = 1 , mesh % MLRK % depth(1) % n(locLevel,ML_E) 
+				eID = mesh % MLRK % depth(1) % eID(lID)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = element_mask(eID)
 				
