@@ -1,0 +1,84 @@
+! Galilean tangential-translation energy stability regression (shifted tangential velocity a = 40.0)
+                          Mesh file name = "../../TestMeshes/UnitCube4x4.mesh"
+                      Solution file name = "./RESULTS/galilean_a40.hsol"
+              Save gradients to solution = .false.
+                                 Restart = .false.
+                       Restart file name = "./RESULTS/galilean_a40.hsol"
+
+               galilean tangential shift = 40.0
+
+                reference velocity (m/s) = 1.0
+                      velocity direction = [1.0, 0.0, 0.0]
+                  Number of fluids (1/2) = 2
+                fluid 1 density (kg/m^3) = 3.0
+                fluid 2 density (kg/m^3) = 1.0
+                fluid 1 viscosity (Pa.s) = 0.01
+                fluid 2 viscosity (Pa.s) = 0.01
+            gravity acceleration (m/s^2) = 0.0
+                       gravity direction = [0.0, -1.0, 0.0]
+            chem characteristic time (s) = 100.0
+                     interface width (m) = 0.1
+                 Interface tension (N/m) = 0.01
+       artificial compressibility factor = 100.0
+
+                        Polynomial order = 3
+                    Discretization nodes = Gauss-Lobatto
+                          Riemann solver = Exact
+                  Viscous discretization = BR1
+            Cahn-Hilliard discretization = BR1
+                       Penalty parameter = 0.0
+
+                        Time integration = Explicit
+                         Explicit method = SSPRK33
+  Compute time derivative after timestep = .true.
+                                      dt = 1.0e-05
+                    Number of time steps = 2
+                         Output interval = 1
+                         Simulation type = time-accurate
+                  Convergence tolerance  = 1.0d-10
+                              Final time = 1.0
+                           Autosave mode = iteration
+                       Autosave interval = 1000
+#define Jacobian
+   type = 1
+#end
+
+#define boundary Front
+   type = periodic
+   coupled boundary = Back
+#end
+
+#define boundary Back
+   type = periodic
+   coupled boundary = Front
+#end
+
+#define boundary bottom
+   type = periodic
+   coupled boundary = top
+#end
+
+#define boundary top
+   type = periodic
+   coupled boundary = bottom
+#end
+
+#define boundary Left
+   type = periodic
+   coupled boundary = Right
+#end
+
+#define boundary Right
+   type = periodic
+   coupled boundary = Left
+#end
+
+#define volume monitor 1
+   name = entropy rate
+   variable = entropy rate
+#end
+
+#define volume monitor 2
+   name = entropy bal
+   variable = entropy balance
+#end

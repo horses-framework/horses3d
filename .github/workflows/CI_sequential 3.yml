@@ -417,6 +417,28 @@ jobs:
           ./horses3d.mu MLRK_InterfaceSolution.control
         if: ('!cancelled()')
 
+#
+# 12) GalileanShear
+# ----------------------------
+      - name: Build MultiphaseGalileanShear
+        working-directory: ./Solver/test/Multiphase/GalileanShear/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run MultiphaseGalileanShear
+        working-directory: ./Solver/test/Multiphase/GalileanShear
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu galilean_a0.control
+          ./horses3d.mu galilean_a40.control
+        if: '!cancelled()'
+
 ########################################################################
 #######                      INCOMPRESSIBLE                     ########
 ########################################################################

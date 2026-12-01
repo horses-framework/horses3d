@@ -105,6 +105,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Multiphase/Convergence \
             ./Multiphase/Convergence_cs \
             ./Multiphase/EntropyConservingTest \
+            ./Multiphase/GalileanShear \
             ./Multiphase/RisingBubble \
             ./Multiphase/RisingBubbleVreman \
             ./Multiphase/Snell \
@@ -139,7 +140,8 @@ COMPONENTS_TEST_CASES="FacePatches \
 		       HexMappings \
  		       MeshConsistency \
 		       NodalStorage \
-		       Sorting"
+		       Sorting \
+		       ExactRiemannGalilean"
 
 # Components tests that link the multiphase solver
 COMPONENTS_MU_TEST_CASES="MultiphaseInterfacePenalty"
