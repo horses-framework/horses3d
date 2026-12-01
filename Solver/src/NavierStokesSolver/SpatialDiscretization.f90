@@ -264,7 +264,7 @@ module SpatialDiscretization
 !
 !$omp parallel shared(mesh, time, Level)
 		 if (present(Level)) then
-			call mesh % ProlongSolutionToFaces(NCONS, HO_Elements=HO_Elements, Level=Level)
+			call mesh % ProlongSolutionToFaces(NCONS, HO_Elements=HO_Elements, Level=Level, Depth_=2)   ! BR1 of the depth-1 elements reads the traces of their neighbours
 		 else 
 			call mesh % ProlongSolutionToFaces(NCONS, HO_Elements)
 		 end if 
@@ -274,7 +274,7 @@ module SpatialDiscretization
          if (HOElements) then
             call RotateRotaryFacesSolution(mesh, mesh % HO_Elements)
          elseif (present(Level)) then
-            call RotateRotaryFacesSolution(mesh, mesh % MLRK % depth(1) % eID(1:mesh % MLRK % depth(1) % n(Level,ML_E)))
+            call RotateRotaryFacesSolution(mesh, mesh % MLRK % depth(2) % eID(1:mesh % MLRK % depth(2) % n(Level,ML_E)))
          else
             call RotateRotaryFacesSolution(mesh)
          end if
@@ -284,7 +284,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCONS, Level)
+         call mesh % UpdateMPIFacesSolution(NCONS, Level, Depth_=2)
 !$omp end single
 #endif
 !
