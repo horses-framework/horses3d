@@ -116,6 +116,8 @@ MODULE HexMeshClass
          type(MultiLevel_RK)                       :: MLRK
          integer                                   :: MPIfacesLevelQ = 0   ! MLRK level of the last solution exchange (0: all faces)
          integer                                   :: MPIfacesLevelU = 0   ! MLRK level of the last gradient exchange (0: all faces)
+         integer                                   :: MPIfacesDepthQ = 1   ! MLRK halo depth of the last solution exchange
+         integer                                   :: MPIfacesDepthU = 0   ! MLRK halo depth of the last gradient exchange
          logical                                   :: child       = .FALSE.         ! Is this a (multigrid) child mesh? default .FALSE.
          logical                                   :: meshIs2D    = .FALSE.         ! Is this a 2D mesh? default .FALSE.
          integer                                   :: dir2D       = 0               ! If it is in fact a 2D mesh, dir 2D stores the global direction IX, IY or IZ
@@ -1012,20 +1014,21 @@ slavecoord:             DO l = 1, 4
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      subroutine HexMesh_ProlongSolutionToFaces(self, nEqn, HO_Elements, element_mask, Level)
+      subroutine HexMesh_ProlongSolutionToFaces(self, nEqn, HO_Elements, element_mask, Level, Depth_)
          implicit none
          class(HexMesh),    intent(inout) :: self
          integer,           intent(in)    :: nEqn
          logical, optional, intent(in)    :: HO_Elements
          logical, optional, intent(in)    :: element_mask(:)
 		 integer, optional, intent(in)    :: Level
+         integer, optional, intent(in)    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          integer  :: fIDs(6)
-         integer  :: eID, i, locLevel, lID
+         integer  :: eID, i, locLevel, lID, Depth
          logical :: HOElements
          logical  :: compute_element
 
@@ -1058,9 +1061,11 @@ slavecoord:             DO l = 1, 4
 		    ! The following differentiation is needed due to problem on AnisFAS NS
 			if (present(Level)) then
 				locLevel = Level
+				Depth = 1
+				if (present(Depth_)) Depth = Depth_
 !$omp do schedule(runtime) private(fIDs, eID)
-				do lID = 1, self % MLRK % depth(1) % n(locLevel,ML_E)
-				   eID = self % MLRK % depth(1) % eID(lID)
+				do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
+				   eID = self % MLRK % depth(Depth) % eID(lID)
 
 				   compute_element = .true.
 				   if (present(element_mask)) compute_element = element_mask(eID)
@@ -1104,26 +1109,29 @@ slavecoord:             DO l = 1, 4
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level)
+      subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level, Depth_)
          implicit none
          class(HexMesh),   intent(inout)  :: self
          integer,          intent(in)     :: nGradEqn
 		 integer, optional, intent(in)    :: Level
+         integer, optional, intent(in)    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          integer  :: fIDs(6)
-         integer  :: eID, lID
+         integer  :: eID, lID, Depth
 		 integer  :: locLevel
 		 
 		 if (present(Level)) then
             locLevel = Level
+            Depth = 1
+            if (present(Depth_)) Depth = Depth_
 			
 !$omp do schedule(runtime) private(fIDs, eID)
-			 do lID = 1, self % MLRK % depth(1) % n(locLevel,ML_E)
-				eID = self % MLRK % depth(1) % eID(lID)
+			 do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
+				eID = self % MLRK % depth(Depth) % eID(lID)
 				fIDs = self % elements(eID) % faceIDs
 				call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
 																	self % faces(fIDs(1)),&
@@ -1263,13 +1271,14 @@ slavecoord:             DO l = 1, 4
 !     -----------------------------------------------------------------------
 !     Subroutine to update the MPIFaces solution Q (MPI Receive and MPI Send)
 !     -----------------------------------------------------------------------
-      subroutine HexMesh_UpdateMPIFacesSolution(self, nEqn, Level)
+      subroutine HexMesh_UpdateMPIFacesSolution(self, nEqn, Level, Depth_)
          use MPI_Face_Class
          implicit none
          !-arguments----------------------------------------------------------
          class(HexMesh)         :: self
          integer,    intent(in) :: nEqn
          integer, intent(in), optional :: Level   ! MLRK level: only the faces used at this level are exchanged
+         integer, intent(in), optional :: Depth_   ! MLRK halo depth of the receiving elements (default 1)
 #ifdef _HAS_MPI_
          !-local-variables----------------------------------------------------
 		 integer :: k, domain, mpifID, fID, thisSide
@@ -1285,6 +1294,8 @@ slavecoord:             DO l = 1, 4
 		 lvl = 0
 		 if ( present(Level) .and. allocated(self % MLRK % MPIfaceRemoteLevel) ) lvl = Level
 		 self % MPIfacesLevelQ = lvl
+		 self % MPIfacesDepthQ = 1
+		 if ( present(Depth_) ) self % MPIfacesDepthQ = Depth_
 		 
 		 nShared = self % MPIfaces % nDomainShared
 		 ! Return when no faces are shared
@@ -1330,7 +1341,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
                fID = MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, 1, .true.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, self % MPIfacesDepthQ, .true.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   MPIfaces % faces(domain) % Qsend(counter:counter+nEqn-1) = f % storage(thisSide) % Q(1:nEqn,i,j)
@@ -1363,13 +1374,14 @@ slavecoord:             DO l = 1, 4
 !     ---------------------------------------------------------------------------
 !     Subroutine to update the MPIFaces solution gradQ (MPI Receive and MPI Send)
 !     ---------------------------------------------------------------------------
-      subroutine HexMesh_UpdateMPIFacesGradients(self, nEqn, Level)
+      subroutine HexMesh_UpdateMPIFacesGradients(self, nEqn, Level, Depth_)
          use MPI_Face_Class
          implicit none
          !-arguments----------------------------------------------------------
          class(HexMesh)      :: self
          integer, intent(in) :: nEqn
          integer, intent(in), optional :: Level   ! MLRK level: only the faces used at this level are exchanged
+         integer, intent(in), optional :: Depth_   ! MLRK halo depth of the receiving elements (default 0)
 #ifdef _HAS_MPI_
          !-local-variables----------------------------------------------------
 		 integer :: k, domain, mpifID, fID, thisSide
@@ -1385,6 +1397,8 @@ slavecoord:             DO l = 1, 4
 		 lvl = 0
 		 if ( present(Level) .and. allocated(self % MLRK % MPIfaceRemoteLevel) ) lvl = Level
 		 self % MPIfacesLevelU = lvl
+		 self % MPIfacesDepthU = 0
+		 if ( present(Depth_) ) self % MPIfacesDepthU = Depth_
 		 
 		 nShared = self % MPIfaces % nDomainShared
 		 ! Return when no faces are shared
@@ -1434,7 +1448,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
                fID = MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, 0, .true.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, self % MPIfacesDepthU, .true.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   MPIfaces % faces(domain) % U_xyzsend(counter:counter+nEqn-1) = f % storage(thisSide) % U_x(1:nEqn,i,j)
@@ -1695,7 +1709,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelQ, 1, .false.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelQ, self % MPIfacesDepthQ, .false.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   f % storage(otherSide(thisSide)) % Q(1:nEqn,i,j) = self % MPIfaces % faces(domain) % Qrecv(counter:counter+nEqn-1)
@@ -1739,7 +1753,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelU, 0, .false.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelU, self % MPIfacesDepthU, .false.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   f % storage(otherSide(thisSide)) % U_x(1:nEqn,i,j) = self % MPIfaces % faces(domain) % U_xyzrecv(counter:counter+nEqn-1)
