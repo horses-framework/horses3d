@@ -787,6 +787,9 @@ This solver is run with the binary horses3d.mu.
     chemical characteristic time (s)    & \textit{REAL}: $t_{CH}$ controls the speed of the phase separation    & -- \\ \hline
     interface width (m)                 & \textit{REAL}: $\epsilon$ controls the interface width between the phases   & -- \\ \hline
     interface tension (N/m)             & \textit{REAL}: $\sigma$ controls the interface tension between the phases    & -- \\ \hline
+    multiphase chemical free energy     & \textit{CHARACTER}: Chemical free energy of the multiphase solver (\texttt{polynomial} or \texttt{logarithmic}). \texttt{logarithmic} selects the regularized Flory--Huggins potential, requires a positive \texttt{interface width (m)} and \texttt{time integration = explicit} (absent \texttt{time integration} is taken as explicit), and is read by \texttt{horses3d.mu} only (\texttt{horses3d.ch} keeps \texttt{polynomial}). Contact angles other than $90^{\circ}$ are not implemented with \texttt{logarithmic}. The \texttt{static-pressure} probe and plane-sampling variable continues to evaluate the polynomial bulk free-energy expression. & \texttt{polynomial} \\ \hline
+    multiphase logarithmic ratio        & \textit{REAL}: Ratio $\theta_c/\theta$ of the logarithmic potential, accepted in $[3.5,5.5]$; read only when \texttt{multiphase chemical free energy = logarithmic}. & $\approx 4.06$ (\texttt{LOG\_RATIO\_DEFAULT}) \\ \hline
+    multiphase logarithmic regularization & \textit{REAL}: Regularization threshold of the logarithmic potential, accepted in $[16\varepsilon,\delta_{\mathrm{eq}})$ where $\varepsilon$ is double-precision machine epsilon and $\delta_{\mathrm{eq}}$ is the equilibrium concentration of the ratio in force; read only when \texttt{multiphase chemical free energy = logarithmic}. & $\delta_{\mathrm{eq}}/2$ \\ \hline
     \end{tabular}
     \label{tab:MUKey}
     \end{table}

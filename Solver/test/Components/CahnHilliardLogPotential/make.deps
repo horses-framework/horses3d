@@ -1,0 +1,2 @@
+# The logarithmic chemical free energy is in the Cahn-Hilliard physics library
+COMPONENT_LIBS = -L$(HOME_DIR)/lib -lphysicsch
