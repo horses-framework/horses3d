@@ -1271,6 +1271,26 @@ jobs:
           mpiexec -n 4 ./horses3d.caa HeterogeneousInterface.control
         if: '!cancelled()'
 
+# 2) Plane wave with mean flow (exact Riemann solver)
+# ---------------------------------------------------
+#    Periodic box, mesh from horses3d-meshes/cartesian-box
+
+      - name: Setup caa-PlaneWave
+        working-directory: ./Solver/test/Acoustic/PlaneWave
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 6 6 1 --xlim 0 1 --ylim 0 1 --zlim 0 0.2 -o MESH/PlaneWave.msh
+          (cd SETUP && make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}")
+        if: '!cancelled()'
+
+      - name: Run caa-PlaneWave
+        working-directory: ./Solver/test/Acoustic/PlaneWave
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.caa PlaneWave.control
+        if: '!cancelled()'
+
 ########################################################################
 #######                       PARTICLES                         ########
 ########################################################################
