@@ -113,7 +113,20 @@ LIBOBJS_CH =    ./build_ch/TimeIntegratorDefinitions.o \
 		./build_ch/pAdaptationClassRL.o \
 		./build_ch/TimeIntegrator.o 
 
-LIBOBJS_MU =  ./build_mu/TimeIntegratorDefinitions.o \
+# This library is archived once per physics model, each archive from its own
+# object list; LIBOBJS_MU is the multiphase one. The two entries this branch
+# adds are added to this list and to no other, so the archives of the other
+# five models contain no bound-preserving (BP) symbol:
+#   BoundPreservingStage.o         the stage interface and whole-step retry
+#                                  state shared by the limiter, the explicit
+#                                  stepper and the time integrator;
+#   MUBoundPreservingLimiter.o     the multiphase adapter, which evaluates the
+#                                  limiter cell by cell and commits only the
+#                                  concentration component.
+# Their compilation order comes from the edges in make.deps, not from their
+# position in this list.
+LIBOBJS_MU =  ./build_mu/BoundPreservingStage.o \
+		./build_mu/TimeIntegratorDefinitions.o \
 		./build_mu/AnalyticalJacobian.o \
 		./build_mu/GenericLinSolverClass.o \
 		./build_mu/PetscSolverClass.o \
@@ -129,6 +142,7 @@ LIBOBJS_MU =  ./build_mu/TimeIntegratorDefinitions.o \
 		./build_mu/RosenbrockTimeIntegrator.o \
 		./build_mu/MultigridTypes.o \
 		./build_mu/TruncationErrorClass.o \
+		./build_mu/MUBoundPreservingLimiter.o \
 		./build_mu/ExplicitMethods.o \
 		./build_mu/AnisFASMultigridClass.o \
 		./build_mu/FASMultigridClass.o \
@@ -166,6 +180,12 @@ LIBOBJS_CAA =  ./build_caa/TimeIntegratorDefinitions.o \
 		./build_caa/TimeIntegrator.o 
 
 LIB = timeintegrator
+
+# The BP module-order edges are kept in make.deps, so this file keeps the shape
+# upstream gave it and the rest of the library still relies on the source order
+# of the LIBOBJS_* lists. '-include' rather than 'include': a tree without that
+# file still builds, it only loses the extra edges.
+-include ./make.deps
 
 ############################################
 #	MAIN COMPILATION RULES 		   #

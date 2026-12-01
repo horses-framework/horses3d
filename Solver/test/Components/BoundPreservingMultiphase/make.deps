@@ -1,0 +1,12 @@
+# The bound-preserving limiter exists in the multiphase build only
+COMPONENT_FLAVOUR = mu
+COMPONENT_MACROS  = -DMULTIPHASE -DCAHNHILLIARD
+# With the GNU linker the archive group resolves the references between the multiphase libraries
+ifeq ($(PLATFORM),MACOSX)
+COMPONENT_HORSES_LIBS = $(HORSES_LIBS_MU) $(PROBLEM_LIB_MU) $(LIBS)
+else
+COMPONENT_HORSES_LIBS = -Wl,--start-group $(HORSES_LIBS_MU) -Wl,--end-group $(PROBLEM_LIB_MU) $(LIBS)
+endif
+# Order of the test sources
+BoundPreservingMultiphaseTests: BoundPreservingMultiphaseFixtures
+BoundPreservingMultiphaseTestsMain: BoundPreservingMultiphaseTests

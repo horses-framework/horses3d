@@ -17,6 +17,11 @@
       use PhysicsStorage
       USE Physics
       USE ExplicitMethods
+#ifdef MULTIPHASE
+      use BoundPreservingStage,     only: BPStageConfig_t, BPStageResult_t, bp_require_success, &
+                                          bp_retry_enabled, bp_rejected_steps
+      use MUBoundPreservingLimiter, only: bp_configure, bp_destruct, bp_describe, bp_finalize, bp_enabled
+#endif
       USE IMEXMethods
       use AutosaveClass                   , only: Autosave_t, AutosaveLambVector_t, AUTOSAVE_BY_TIME
       use StopwatchClass
@@ -71,6 +76,9 @@
          PROCEDURE :: integrate
          procedure :: Display    => TimeIntegrator_Display
          procedure :: CorrectDt  => TimeIntegrator_CorrectDt
+#ifdef MULTIPHASE
+         procedure :: CommitBPStep => TimeIntegrator_CommitBPStep
+#endif
       END TYPE TimeIntegrator_t
 
       abstract interface
@@ -107,6 +115,10 @@
          real(kind=RP)               :: initial_time
 
          character(len=STRING_CONSTANT_LENGTH) :: keyword
+#ifdef MULTIPHASE
+         type(BPStageConfig_t) :: bp_config
+         type(BPStageResult_t) :: bp_result
+#endif
          logical                               :: limit
          real(RP)                              :: limiter_minimum
          integer                               :: adaptationType  ! 0 for Truncation Error and 1 for Reinforcement Learning (VI algorithm)
@@ -128,6 +140,7 @@
                error stop 'Adaptation type not recognized'
          end select
          call self % pAdaptator % construct (controlVariables, initial_time, sem % mesh, self % adaptiveTimeStep)  ! If not requested, the constructor returns doing nothing
+         self % pAdaptator % performPAdaptationT = .FALSE.
 
 !
 !        ----------------------------------------------------------------------------------
@@ -178,6 +191,7 @@
             self % adaptive_dt = .FALSE.
          end if
 
+         self % Compute_dt = .FALSE.
          IF (controlVariables % containsKey("cfl")) THEN
 #ifdef FLOW
             self % Compute_dt = .TRUE.
@@ -352,6 +366,32 @@
             CASE DEFAULT ! Using 'steady-state' even if not specified in input file
                self % integratorType = STEADY_STATE
          END SELECT
+#ifdef MULTIPHASE
+!
+!        ----------------------------------------------------------------
+!        Configure the bound-preserving limiter of the multiphase solver
+!        ----------------------------------------------------------------
+!
+         call bp_destruct()
+         bp_config % explicit_integration = self % integration_method == EXPLICIT_SOLVER
+         bp_config % ssprk33              = self % RKStep_key == SSPRK33_KEY
+         bp_config % rk3                  = self % RKStep_key == RK3_KEY
+         bp_config % time_accurate        = self % integratorType == TIME_ACCURATE
+         if (.not. self % Compute_dt) then
+            bp_config % dt                = self % dt
+         else
+            bp_config % dt                = 0.0_RP
+         end if
+         bp_config % compute_dt           = self % Compute_dt
+         bp_config % adaptive_dt          = self % adaptive_dt
+         bp_config % p_adaptation         = self % pAdaptator % Constructed
+         bp_config % initial_iter         = initial_iter
+         bp_config % initial_time         = initial_time
+         bp_config % refresh_after_step   = CTD_AFTER_STEPS
+         bp_config % stage_limiter_on     = LIMITED
+         call bp_configure(controlVariables, sem % mesh, bp_config, bp_result)
+         call bp_require_success(bp_result)
+#endif
 !
 !        ----------------
 !        Set the autosave
@@ -448,6 +488,9 @@
          end if
 
          write(STD_OUT,'(30X,A,A28,L)') "->" , "Derivative after timestep: ", CTD_AFTER_STEPS
+#ifdef MULTIPHASE
+         call bp_describe()
+#endif
 
       END SUBROUTINE constructTimeIntegrator
 !
@@ -455,6 +498,10 @@
 !
       SUBROUTINE destructTimeIntegrator( self )
          CLASS(TimeIntegrator_t) :: self
+#ifdef MULTIPHASE
+         call bp_finalize()
+         call bp_destruct()
+#endif
          self % tFinal       = 0.0_RP
          self % numTimeSteps = 0
          self % dt           = 0.0_RP
@@ -616,6 +663,9 @@
       REAL(KIND=RP)                 :: t
       REAL(KIND=RP)                 :: maxResidual(NCONS)
       REAL(KIND=RP)                 :: dt
+      logical                       :: bp_retry_step       ! step retry of the bound-preserving limiter armed
+      integer                       :: bp_rejected_before
+      real(kind=RP)                 :: hook_dt
 	  REAL(KIND=RP)                 :: globalMax, globalMin, maxCFLInterf
       integer                       :: k
       integer                       :: eID
@@ -643,6 +693,19 @@
       ActuatorLineFlag        = controlVariables % logicalValueForKey("use actuatorline")
       ActuatorLineControlFlag = controlVariables % logicalValueForKey("actuator use controller")
       saveOrders              = controlVariables % logicalValueForKey("save mesh order")
+
+#ifdef MULTIPHASE
+!
+!     A rejected step is rewound in the solution only, so the step retry needs a static geometry
+!
+!     The current multiphase path does not construct particles, so sem % particles % active is
+!     never assigned there; it is undefined and must not be read here.
+!
+      if (bp_retry_enabled) then
+         if (sem % mesh % IBM % active .or. ActuatorLineFlag) &
+            error stop 'BP step retry requires a static mesh without IBM, particles or actuator lines'
+      end if
+#endif
 
 !
 !     ---------------
@@ -804,7 +867,24 @@
 !
 !        Correct time step
 !        -----------------
-         dt = self % CorrectDt(t,self % dt)
+!        With the step retry armed the scheduled events are only previewed here; they are consumed
+!        after the step, for the step size that was accepted (CommitBPStep)
+         bp_retry_step      = .false.
+         bp_rejected_before = 0
+#ifdef MULTIPHASE
+         bp_retry_step = bp_retry_enabled
+         if (bp_retry_step) bp_rejected_before = bp_rejected_steps
+#endif
+         if (bp_retry_step) then
+            dt = self % CorrectDt(t, self % dt, commit = .false.)
+#ifdef MULTIPHASE
+         else if (bp_enabled) then
+!           Consume endpoint events before a BP step that cannot be retried.
+            dt = self % CorrectDt(t, self % dt, commit = .true.)
+#endif
+         else
+            dt = self % CorrectDt(t, self % dt)
+         end if
 
 !
 !        Set penalization term for IBM
@@ -827,7 +907,10 @@
 !
 !        User defined periodic operation
 !        -------------------------------
-         CALL UserDefinedPeriodicOperation(sem % mesh, t, dt, monitors, FLUID_DATA_VARS)
+!        With the step retry armed the step may still reduce dt, so the hook gets a copy
+         hook_dt = dt
+         CALL UserDefinedPeriodicOperation(sem % mesh, t, hook_dt, monitors, FLUID_DATA_VARS)
+         if (.not. bp_retry_step) dt = hook_dt
 #if defined(NAVIERSTOKES)
          if (useTrip) call randomTrip % gTrip % updateInTime(t)
 #endif
@@ -865,6 +948,9 @@
          else
             CALL self % RKStep ( sem % mesh, sem % particles, t, dt, ComputeTimeDerivative, iter=k+1)
          end if
+#ifdef MULTIPHASE
+         if (bp_retry_step) call self % CommitBPStep(t, dt, bp_rejected_before)
+#endif
 #if defined(NAVIERSTOKES)
             if( sem% mesh% IBM% active ) call sem% mesh% IBM% SemiImplicitCorrection( sem% mesh% elements, t, dt )
 #endif
@@ -1144,6 +1230,45 @@
       call WriteBaseFlowSponge(sponge, sem % mesh, k, t)
 #endif
    END SUBROUTINE SaveRestart
+#ifdef MULTIPHASE
+!
+!/////////////////////////////////////////////////////////////////////////////////////////////
+!
+!  ---------------------------------------------------------------------------------
+!  Consumes the scheduled events previewed before a step taken with the step retry of
+!  the bound-preserving limiter. After a rejection the accepted step size becomes the
+!  base step; a step clipped by an event alone leaves the base step unchanged.
+!  ---------------------------------------------------------------------------------
+   subroutine TimeIntegrator_CommitBPStep(self, t, actual_dt, rejected_before)
+      class(TimeIntegrator_t), intent(inout) :: self
+      real(kind=RP),           intent(in)    :: t, actual_dt
+      integer,                 intent(in)    :: rejected_before
+      real(kind=RP)                          :: event_dt, committed_dt
+      integer                                :: n_rejections
+
+      n_rejections = bp_rejected_steps - rejected_before
+      event_dt = self % dt
+      if ( n_rejections > 0 ) event_dt = actual_dt
+      committed_dt = self % CorrectDt(t, event_dt, commit = .false.)
+!     Exact comparison: the limiter requires a fixed base step, so the preview repeats the clipping of the step
+      if ( committed_dt /= actual_dt ) then
+         write(STD_OUT,'(A)')           'BP_COMMIT accepted timestep disagrees with scheduled events'
+         write(STD_OUT,'(A,ES24.16E3)') '   time                   = ', t
+         write(STD_OUT,'(A,ES24.16E3)') '   accepted dt            = ', actual_dt
+         write(STD_OUT,'(A,ES24.16E3)') '   recomputed dt          = ', committed_dt
+         write(STD_OUT,'(A,ES24.16E3)') '   next autosave time     = ', self % autosave % nextAutosaveTime
+         write(STD_OUT,'(A,ES24.16E3)') '   next adaptation time   = ', self % pAdaptator % nextAdaptationTime
+         write(STD_OUT,'(A,ES24.16E3)') '   next surface save time = ', surfacesMesh % autosave % nextAutosaveTime
+         write(STD_OUT,'(A,ES24.16E3)') '   next Lamb save time    = ', self % LambVectorSave % nextAutosaveTime
+         errorMessage(STD_OUT)
+         flush(STD_OUT)
+         error stop 'BP accepted timestep disagrees with scheduled events'
+      end if
+      committed_dt = self % CorrectDt(t, event_dt, commit = .true.)
+      if ( n_rejections > 0 ) self % dt = min(self % dt, actual_dt)
+
+   end subroutine TimeIntegrator_CommitBPStep
+#endif
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////
 !
@@ -1151,15 +1276,22 @@
 !  This routine corrects the time-step size, so that
 !  time-periodic operations can be performed
 !  -------------------------------------------------
-   recursive function TimeIntegrator_CorrectDt (self, t, dt_in) result(dt_out)
+   recursive function TimeIntegrator_CorrectDt (self, t, dt_in, commit) result(dt_out)
       implicit none
       !-arguments------------------------------------------------
       class(TimeIntegrator_t) , intent(inout)   :: self
       real(kind=RP)           , intent(in)      :: t
       real(kind=RP)           , intent(in)      :: dt_in
+      logical, optional       , intent(in)      :: commit
+      ! commit absent: an event before t + dt_out clips the step and is consumed (upstream);
+      ! commit = .true.: an event at t + dt_out also counts, and every event there is consumed;
+      ! commit = .false.: the step of commit = .true. is returned and no event is consumed
       real(kind=RP)                             :: dt_out
       !-local-variables------------------------------------------
       real(kind=RP) :: dt_temp
+      real(kind=RP) :: saved_times(4)
+      logical       :: saved_flags(4), include_endpoint
+      integer       :: saved_next_time_will
 
       integer, parameter :: DO_NOTHING  = 0
       integer, parameter :: AUTOSAVE    = 1
@@ -1171,12 +1303,37 @@
       !----------------------------------------------------------
 
 !
+!     Preview: the step of a commit, with every event time and flag restored afterwards
+!     ---------------------------------------------------------------------------------
+      include_endpoint = present(commit)
+      if (present(commit)) then
+         if (.not. commit) then
+            saved_times = [self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, &
+                           surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime]
+            saved_flags = [self % autosave % performAutosave, self % pAdaptator % performPAdaptationT, &
+                           surfacesMesh % autosave % performAutosave, self % LambVectorSave % performAutosave]
+            saved_next_time_will = next_time_will
+            dt_out = self % CorrectDt(t, dt_in, commit = .true.)
+            self % autosave % nextAutosaveTime = saved_times(1)
+            self % pAdaptator % nextAdaptationTime = saved_times(2)
+            surfacesMesh % autosave % nextAutosaveTime = saved_times(3)
+            self % LambVectorSave % nextAutosaveTime = saved_times(4)
+            self % autosave % performAutosave = saved_flags(1)
+            self % pAdaptator % performPAdaptationT = saved_flags(2)
+            surfacesMesh % autosave % performAutosave = saved_flags(3)
+            self % LambVectorSave % performAutosave = saved_flags(4)
+            next_time_will = saved_next_time_will
+            return
+         end if
+      end if
+
+!
 !     Initializations
 !     -------------------------------
       self % pAdaptator % performPAdaptationT = .FALSE.
       self % autosave   % performAutosave = .FALSE.
       surfacesMesh % autosave % performAutosave = .FALSE.
-      self % LambVectorSave % performAutosave = .FALSE.
+      self % LambVectorSave   % performAutosave = .FALSE.
       dt_out = dt_in
 
 !
@@ -1198,8 +1355,11 @@
 
          case (AUTOSAVE)
 
-            if ( self % autosave % nextAutosaveTime < (t + dt_out) ) then
-               dt_out = self % autosave % nextAutosaveTime - t
+            if ( self % autosave % nextAutosaveTime < (t + dt_out) .or. &
+                 (include_endpoint .and. self % autosave % nextAutosaveTime == t + dt_out) ) then
+               if ( self % autosave % nextAutosaveTime < (t + dt_out) ) then
+                  dt_out = self % autosave % nextAutosaveTime - t
+               end if
                self % autosave % performAutosave = .TRUE.
 
                if ( AlmostEqual(self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime) ) then
@@ -1209,12 +1369,14 @@
 
                if ( AlmostEqual(self % autosave % nextAutosaveTime, surfacesMesh % autosave % nextAutosaveTime) ) then
                   surfacesMesh % autosave % performAutosave = .TRUE.
-                  surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
+                  surfacesMesh % autosave % nextAutosaveTime = &
+               surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
                end if
 
                if ( AlmostEqual(self % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime) ) then
                   self % LambVectorSave % performAutosave = .TRUE.
-                  self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+                  self % LambVectorSave % nextAutosaveTime = &
+               self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
                end if
 
                self % autosave % nextAutosaveTime = self % autosave % nextAutosaveTime + self % autosave % time_interval
@@ -1223,8 +1385,11 @@
 
          case (ADAPT)
 
-            if ( self % pAdaptator % nextAdaptationTime < (t + dt_out) ) then
-               dt_out = self % pAdaptator % nextAdaptationTime - t
+            if ( self % pAdaptator % nextAdaptationTime < (t + dt_out) .or. &
+                 (include_endpoint .and. self % pAdaptator % nextAdaptationTime == t + dt_out) ) then
+               if ( self % pAdaptator % nextAdaptationTime < (t + dt_out) ) then
+                  dt_out = self % pAdaptator % nextAdaptationTime - t
+               end if
                self % pAdaptator % performPAdaptationT = .TRUE.
 
                if ( AlmostEqual(self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime) ) then
@@ -1239,7 +1404,8 @@
 
                if ( AlmostEqual(self % pAdaptator % nextAdaptationTime, self % LambVectorSave % nextAutosaveTime) ) then
                   self % LambVectorSave % performAutosave = .TRUE.
-                  self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+                  self % LambVectorSave % nextAutosaveTime = &
+               self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
                end if
 
                self % pAdaptator % nextAdaptationTime = self % pAdaptator % nextAdaptationTime + self % pAdaptator % time_interval
@@ -1248,8 +1414,11 @@
 
          case (SURFSAVE)
 
-            if ( surfacesMesh % autosave % nextAutosaveTime < (t + dt_out) ) then
-               dt_out = surfacesMesh % autosave % nextAutosaveTime - t
+            if ( surfacesMesh % autosave % nextAutosaveTime < (t + dt_out) .or. &
+                 (include_endpoint .and. surfacesMesh % autosave % nextAutosaveTime == t + dt_out) ) then
+               if ( surfacesMesh % autosave % nextAutosaveTime < (t + dt_out) ) then
+                  dt_out = surfacesMesh % autosave % nextAutosaveTime - t
+               end if
                surfacesMesh % autosave % performAutosave = .TRUE.
 
                if ( AlmostEqual(surfacesMesh % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime) ) then
@@ -1264,17 +1433,22 @@
 
                if ( AlmostEqual(surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime) ) then
                   self % LambVectorSave % performAutosave = .TRUE.
-                  self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+                  self % LambVectorSave % nextAutosaveTime = &
+               self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
                end if
 
-               surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
+               surfacesMesh % autosave % nextAutosaveTime = &
+               surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
                next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
             end if
          
          case (LAMBSAVE)
 
-            if ( self % LambVectorSave % nextAutosaveTime < (t + dt_out) ) then
-               dt_out = self % LambVectorSave % nextAutosaveTime - t
+            if ( self % LambVectorSave % nextAutosaveTime < (t + dt_out) .or. &
+                 (include_endpoint .and. self % LambVectorSave % nextAutosaveTime == t + dt_out) ) then
+               if ( self % LambVectorSave % nextAutosaveTime < (t + dt_out) ) then
+                  dt_out = self % LambVectorSave % nextAutosaveTime - t
+               end if
                self % LambVectorSave % performAutosave = .TRUE.
 
                if ( AlmostEqual(self % LambVectorSave % nextAutosaveTime, self % autosave % nextAutosaveTime) ) then
@@ -1289,10 +1463,12 @@
 
                if ( AlmostEqual(self % LambVectorSave % nextAutosaveTime, surfacesMesh % autosave % nextAutosaveTime) ) then
                   surfacesMesh % autosave % performAutosave = .TRUE.
-                  surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
+                  surfacesMesh % autosave % nextAutosaveTime = &
+               surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
                end if
 
-               self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+               self % LambVectorSave % nextAutosaveTime = &
+               self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
                next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
             end if
 
@@ -1304,7 +1480,7 @@
                   self % LambVectorSave % mode              == AUTOSAVE_BY_TIME) then
 
                next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
-               dt_temp = self % CorrectDt (t, dt_out)
+               dt_temp = self % CorrectDt (t, dt_out, commit = commit)
                dt_out  = dt_temp
             else
                next_time_will = DO_NOTHING
@@ -1312,6 +1488,31 @@
 
       end select
 
+!
+!     A commit consumes every event at the endpoint, also those the branches above do not co-schedule
+!     -----------------------------------------------------------------------------------------------
+      if (include_endpoint) then
+         if (self % autosave % nextAutosaveTime == t + dt_out) then
+            self % autosave % performAutosave = .true.
+            self % autosave % nextAutosaveTime = self % autosave % nextAutosaveTime + self % autosave % time_interval
+         end if
+         if (self % pAdaptator % nextAdaptationTime == t + dt_out) then
+            self % pAdaptator % performPAdaptationT = .true.
+            self % pAdaptator % nextAdaptationTime = self % pAdaptator % nextAdaptationTime + self % pAdaptator % time_interval
+         end if
+         if (surfacesMesh % autosave % nextAutosaveTime == t + dt_out) then
+            surfacesMesh % autosave % performAutosave = .true.
+            surfacesMesh % autosave % nextAutosaveTime = &
+               surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
+         end if
+         if (self % LambVectorSave % nextAutosaveTime == t + dt_out) then
+            self % LambVectorSave % performAutosave = .true.
+            self % LambVectorSave % nextAutosaveTime = &
+               self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+         end if
+         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, &
+                                  surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
+      end if
    end function TimeIntegrator_CorrectDt
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////

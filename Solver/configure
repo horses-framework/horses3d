@@ -111,6 +111,8 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Multiphase/MixedRK \
             ./Multiphase/MLRK_InterfaceCFL \
             ./Multiphase/MLRK_InterfaceSolution \
+            ./Multiphase/BPSnell \
+            ./Multiphase/BPPeriodicDroplet \
             ./Multiphase/Pipe \
             ./Multiphase/Monopole_pAdaptationRL \
             ./Multiphase/ActuatorLineInterpolation \
@@ -140,7 +142,8 @@ COMPONENTS_TEST_CASES="FacePatches \
  		       MeshConsistency \
 		       NodalStorage \
 		       Sorting \
-		       BoundPreservingKernel"
+		       BoundPreservingKernel \
+		       BoundPreservingMultiphase"
 
 # Components tests that link the multiphase solver
 COMPONENTS_MU_TEST_CASES="MultiphaseInterfacePenalty"

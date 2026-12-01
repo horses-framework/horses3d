@@ -1,0 +1,87 @@
+! BPPeriodicDroplet, limiter on: an elliptical droplet in a fully periodic box, equal
+! densities, no gravity, no source: the concentration integral is a constant of the motion.
+! Pair: bp_droplet_bpoff.control (differs in the limiter keys and the solution file name).
+! Window: 1000 steps of dt = 1.0e-5 on ../RisingBubble/MESH/RisingBubble16x32.mesh, t = 0.01; Final time is a cap.
+! Single-thread wall clock: about 2.5 min. Continuous integration runs this pair.
+
+!-------------------------- Configuration:-
+                          Mesh file name = "../RisingBubble/MESH/RisingBubble16x32.mesh"
+                      Solution file name = RESULTS/bp_droplet.hsol
+              Save gradients to solution = .false.
+                                 Restart = .false.
+                       Restart file name = RESTART_FILE_NAME.hsol
+
+!-------------------- Physical parameters:-
+                reference velocity (m/s) = 1
+                fluid 1 density (kg/m^3) = 1
+                fluid 2 density (kg/m^3) = 1
+                fluid 1 viscosity (Pa.s) = 0.01
+                fluid 2 viscosity (Pa.s) = 0.01
+                      velocity direction = [1,0,0]
+        fluid 1 sound speed square (m/s) = 100
+        fluid 2 sound speed square (m/s) = 100
+            gravity acceleration (m/s^2) = 0
+                       gravity direction = [0,0,-1]
+                       Compute gradients = .true.
+
+            chem characteristic time (s) = 100
+                     interface width (m) = 0.1
+                 interface tension (N/m) = 0.01
+
+!------------------------- Discretization:-
+                      Polynomial order i = 2
+                      Polynomial order j = 2
+                      Polynomial order k = 1
+                    Discretization nodes = Gauss-Lobatto
+                          Riemann solver = exact
+                  Viscous discretization = BR1
+            Cahn-Hilliard discretization = BR1
+
+!----------------------- Time integration:-
+                        Time integration = explicit
+                         Explicit method = SSPRK33
+                   multiphase bp limiter = .true.
+                   multiphase bp verbose = .true.
+  Compute time derivative after timestep = .true.
+                                      dt = 1.0e-5
+                    Number of time steps = 1000
+                         Output interval = 1000
+                   Convergence tolerance = 1.0e-10
+                         Simulation type = time-accurate
+                              Final time = 1.0
+                           Autosave mode = Iteration
+                       Autosave interval = 1001
+#define Jacobian
+   type = 1
+#end
+
+!-------------------- Boundary conditions:-
+#define boundary Front
+   type = periodic
+   coupled boundary = Back
+#end
+
+#define boundary bottom
+   type = periodic
+   coupled boundary = top
+#end
+
+#define boundary top
+   type = periodic
+   coupled boundary = bottom
+#end
+
+#define boundary Back
+   type = periodic
+   coupled boundary = Front
+#end
+
+#define boundary Left
+   type = periodic
+   coupled boundary = Right
+#end
+
+#define boundary Right
+   type = periodic
+   coupled boundary = Left
+#end
