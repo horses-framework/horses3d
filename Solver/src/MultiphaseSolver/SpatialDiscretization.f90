@@ -1379,18 +1379,19 @@ module SpatialDiscretization
 !
 !////////////////////////////////////////////////////////////////////////////////////////
 !
-      subroutine ComputeLaplacian( mesh , t, element_mask, Level)
+      subroutine ComputeLaplacian( mesh , t, element_mask, Level, Depth_)
          implicit none
          type(HexMesh)              :: mesh
          real(kind=RP)              :: t
          logical, intent(in), optional   :: element_mask(:)
 		 integer, intent(in), optional   :: Level
+         integer, intent(in), optional   :: Depth_   ! MLRK halo depth of the elements (default 0)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, lID, locLevel
+         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, lID, locLevel, Depth
          logical     :: compute_element
          logical, allocatable :: face_mask(:)
 
@@ -1403,6 +1404,8 @@ module SpatialDiscretization
          else
             locLevel = 1 
          end if
+         Depth = 0
+         if (present(Depth_)) Depth = Depth_
 		 
 !
 !        ****************
@@ -1410,8 +1413,8 @@ module SpatialDiscretization
 !        ****************
 !
 !$omp do schedule(runtime) private(eID)
-		 do lID = 1, mesh % MLRK % depth(0) % n(locLevel,ML_E)
-		    eID = mesh % MLRK % depth(0) % eID(lID)
+		 do lID = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_E)
+		    eID = mesh % MLRK % depth(Depth) % eID(lID)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -1426,8 +1429,8 @@ module SpatialDiscretization
 !        ******************************************
 !
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, mesh % MLRK % depth(0) % n(locLevel,ML_F_INTERIOR)
-            fID = mesh % MLRK % depth(0) % fID_Interior(iFace)
+         do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_INTERIOR)
+            fID = mesh % MLRK % depth(Depth) % fID_Interior(iFace)
 			compute_element = .true.
             if (present(element_mask)) compute_element = face_mask(fID)
             
@@ -1438,8 +1441,8 @@ module SpatialDiscretization
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, mesh % MLRK % depth(0) % n(locLevel,ML_F_BOUNDARY)
-            fID = mesh % MLRK % depth(0) % fID_Boundary(iFace)
+         do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_BOUNDARY)
+            fID = mesh % MLRK % depth(Depth) % fID_Boundary(iFace)
 			compute_element = .true.
             if (present(element_mask)) compute_element = face_mask(fID)
             
@@ -1454,8 +1457,8 @@ module SpatialDiscretization
 !        ***************************************************************
 ! 
 !$omp do schedule(runtime) private(i,j,k,eID)
-         do iEl = 1, mesh % MLRK % depth(0) % n(locLevel,ML_E_SEQ)
-            eID = mesh % MLRK % depth(0) % eID_Seq(iEl)
+         do iEl = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_E_SEQ)
+            eID = mesh % MLRK % depth(Depth) % eID_Seq(iEl)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -1485,8 +1488,8 @@ module SpatialDiscretization
 !           **************************************
 !
 !$omp do schedule(runtime) private(fID)
-            do iFace = 1, mesh % MLRK % depth(0) % n(locLevel,ML_F_MPI)
-               fID = mesh % MLRK % depth(0) % fID_MPI(iFace)
+            do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_MPI)
+               fID = mesh % MLRK % depth(Depth) % fID_MPI(iFace)
                compute_element = .true.
                if (present(element_mask)) compute_element = face_mask(fID)
                
@@ -1501,8 +1504,8 @@ module SpatialDiscretization
 !           ***********************************************************
 ! 
 !$omp do schedule(runtime) private(i,j,k,eID)
-            do iEl = 1, mesh % MLRK % depth(0) % n(locLevel,ML_E_MPI)
-               eID = mesh % MLRK % depth(0) % eID_MPI(iEl)
+            do iEl = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_E_MPI)
+               eID = mesh % MLRK % depth(Depth) % eID_MPI(iEl)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
