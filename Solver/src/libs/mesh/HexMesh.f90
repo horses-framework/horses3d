@@ -7248,12 +7248,10 @@ call elementMPIList % destruct
                end if
             end do
             if (hasNeighbourAtLevel) then
-               associate(element => mesh % elements(eID))
-                  element % MLevel = level-1
-                  counterOMP (:,eID) = 0
-                  counterOMP (level-1,eID) = 1
-                  element % MLevelwN = level
-               end associate
+               mesh % elements(eID) % MLevel   = level-1
+               counterOMP (:,eID) = 0
+               counterOMP (level-1,eID) = 1
+               mesh % elements(eID) % MLevelwN = level
             end if
          end if
       end do
