@@ -1,0 +1,40 @@
+!
+!  Euler MLRK base case for issue 436 (stale neighbour data in level-L evaluations): Gauss nodes, 3 levels.
+!  Euler is not affected by the staleness, so the residuals must stay as they were before the fix.
+!
+Flow equations        = "Euler"
+mesh file name        = "../../TestMeshes/CylinderNSpol3.mesh"
+Polynomial order      = 3
+discretization nodes  = Gauss
+riemann solver        = roe
+mach number           = 0.3
+AOA theta             = 0.0
+AOA phi               = 90.0
+restart               = .false.
+restart file name     = "RESULTS/MLRK_Cylinder.hsol"
+solution file name    = "RESULTS/MLRK_Cylinder.hsol"
+simulation type       = time-accurate
+explicit method       = multi level rk3
+number of level       = 3
+cfl cut-off           = 0.2
+relevel iteration     = 1000000000000
+dt                    = 6.0e-3
+Number of time steps  = 20
+Output Interval       = 1
+Convergence tolerance = 1.d-14
+
+#define boundary InnerCylinder
+  type = FreeSlipWall
+#end
+
+#define boundary bottom__top
+  type = FreeSlipWall
+#end
+
+#define boundary back__left__front
+  type = Inflow
+#end
+
+#define boundary right
+  type = Outflow
+#end
