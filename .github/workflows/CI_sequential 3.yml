@@ -400,6 +400,23 @@ jobs:
           ./horses3d.mu MLRK_InterfaceCFL.control
         if: ('!cancelled()')
 
+#
+# 11b) MLRK multiphase solution values (issue 436: c/mu and NS halos)
+# ----------------------------
+      - name: Build MultiphaseMLRK_InterfaceSolution
+        working-directory: ./Solver/test/Multiphase/MLRK_InterfaceSolution/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: ('!cancelled()')
+
+      - name: Run MultiphaseMLRK_InterfaceSolution
+        working-directory: ./Solver/test/Multiphase/MLRK_InterfaceSolution
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu MLRK_InterfaceSolution.control
+        if: ('!cancelled()')
+
 ########################################################################
 #######                      INCOMPRESSIBLE                     ########
 ########################################################################
