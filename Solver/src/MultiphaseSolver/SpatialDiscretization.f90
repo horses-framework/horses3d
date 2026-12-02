@@ -267,9 +267,10 @@ module SpatialDiscretization
 !
          select case (mode)
          case (CTD_IGNORE_MODE,CTD_IMEX_EXPLICIT)
+!           MLRK halo depths: c on 4 feeds grad c on 3, lap c / mu on 2, the NS lifting on 1, QDot on 0
 !$omp do schedule(runtime) private(eID)
-            do lID = 1, depth(0) % n(locLevel,ML_E)
-			   eID = depth(0) % eID(lID)
+            do lID = 1, depth(4) % n(locLevel,ML_E)
+			   eID = depth(4) % eID(lID)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -300,7 +301,7 @@ module SpatialDiscretization
 !        Prolong Cahn-Hilliard concentration to faces
 !        --------------------------------------------
 !
-         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=locLevel)
+         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=locLevel, Depth_=4)
 !
 !        ----------------
 !        Update MPI Faces
@@ -308,7 +309,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCOMP, Level)
+         call mesh % UpdateMPIFacesSolution(NCOMP, Level, Depth_=4)
 !$omp end single
 #endif
 !
@@ -316,7 +317,7 @@ module SpatialDiscretization
 !        Get concentration (lifted) gradients (also prolong to faces)
 !        ------------------------------------------------------------
 !
-         call CHDiscretization % ComputeGradient(NCOMP, NCOMP, mesh, time, chGradientVariables, element_mask=element_mask, Level = locLevel)
+         call CHDiscretization % ComputeGradient(NCOMP, NCOMP, mesh, time, chGradientVariables, element_mask=element_mask, Level = locLevel, Depth_=3)
 !
 !        --------------------
 !        Update MPI Gradients
@@ -324,7 +325,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesGradients(NCOMP, Level)
+         call mesh % UpdateMPIFacesGradients(NCOMP, Level, Depth_=3)
 !$omp end single
 #endif
 !
@@ -334,13 +335,13 @@ module SpatialDiscretization
 !
 !        Get the concentration Laplacian (into QDot => cDot)
 
-         call ComputeLaplacian(mesh, time, element_mask, locLevel)
+         call ComputeLaplacian(mesh, time, element_mask, locLevel, Depth_=2)
 
          select case (mode)
          case (CTD_IGNORE_MODE, CTD_IMEX_EXPLICIT)
 !$omp do schedule(runtime) private(eID)
-            do lID = 1, depth(0) % n(locLevel,ML_E)
-			   eID = depth(0) % eID(lID)
+            do lID = 1, depth(2) % n(locLevel,ML_E)
+			   eID = depth(2) % eID(lID)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -386,7 +387,7 @@ module SpatialDiscretization
 !$omp single
          call mesh % SetStorageToEqn(MU_BC)
 !$omp end single
-         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=locLevel)
+         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=locLevel, Depth_=2)
 !
 !        ----------------
 !        Update MPI Faces
@@ -394,7 +395,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCOMP, Level)
+         call mesh % UpdateMPIFacesSolution(NCOMP, Level, Depth_=2)
          call mesh % GatherMPIFacesSolution(NCOMP)
 !$omp end single
 #endif
@@ -457,7 +458,7 @@ module SpatialDiscretization
 !        Prolong solution to faces        
 !        -------------------------
 !
-         call mesh % ProlongSolutionToFaces(NCONS, element_mask=element_mask, Level=locLevel)
+         call mesh % ProlongSolutionToFaces(NCONS, element_mask=element_mask, Level=locLevel, Depth_=2)
 !
 !        ----------------
 !        Update MPI Faces
@@ -465,7 +466,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCONS, Level)
+         call mesh % UpdateMPIFacesSolution(NCONS, Level, Depth_=2)
          call mesh % GatherMPIFacesSolution(NCONS)
 !$omp end single
 #endif
@@ -475,8 +476,8 @@ module SpatialDiscretization
 !        -------------------------------------
 !
 !$omp do schedule(runtime) private(eID)
-         do lID = 1, depth(0) % n(locLevel,ML_E)
-		    eID = depth(0) % eID(lID)
+         do lID = 1, depth(1) % n(locLevel,ML_E)
+		    eID = depth(1) % eID(lID)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -498,8 +499,8 @@ module SpatialDiscretization
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-         do lID = 1, depth(0) % n(locLevel,ML_F)
-			fID = depth(0) % fID(lID)
+         do lID = 1, depth(1) % n(locLevel,ML_F)
+			fID = depth(1) % fID(lID)
             compute_element = .true.
             if (present(element_mask)) compute_element = face_mask(fID)
             
@@ -588,7 +589,7 @@ module SpatialDiscretization
          end do
 !$omp end do
 
-         call ViscousDiscretization % LiftGradients( NCONS, NCONS, mesh , time , mGradientVariables, element_mask=element_mask)
+         call ViscousDiscretization % LiftGradients( NCONS, NCONS, mesh , time , mGradientVariables, element_mask=element_mask, Level=Level)
 
 #ifdef _HAS_MPI_
 !$omp single
