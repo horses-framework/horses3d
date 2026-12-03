@@ -1609,7 +1609,7 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
 	  deltaTL(:) = deltaT		! Local timestep, for level 1 is the deltaT
 	  tk(:)      = t
 	  
-	  associate ( MLIter_eID => mesh % MLRK % MLIter_eID, MLIter => mesh % MLRK % MLIter  )
+	  associate ( depth => mesh % MLRK % depth )
 	  
       k(:) = kmax                ! A counter array to track at which stage and level , 3 is the total number of stages
       do k1 = 1,kmax
@@ -1654,12 +1654,12 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
 					k(nLevel) = k3							! Update the counter level-stages for nLevel 
 !           		Update G_NS/G_CH from QDot - Depend on level etc
 !$omp parallel do schedule(runtime)	private(id, corrector)	
-					do i = 1, MLIter(locLevel,ML_EID)            ! Loop all elements at the active level to update the G / Qdot contribution
-						id = MLIter_eID(i)					! ID of true element at partition
+					do i = 1, depth(0) % n(locLevel,ML_E)            ! Loop all elements at the active level to update the G / Qdot contribution
+						id = depth(0) % eID(i)					! ID of true element at partition
 	  
 						if (locLevel.eq.nLevel) then		! Variable a, weight of the previous Qdot contribution
 							corrector = a(k(nLevel))		
-					    elseif(i.gt.MLIter(min(locLevel+1,nLevel),ML_EID)) then 
+					    elseif(i.gt.depth(0) % n(min(locLevel+1,nLevel),ML_E)) then 
 							corrector = a(k(locLevel))		! If locLevel is j then all element with level > j will be on first stage corrector=0
 						else
 							corrector = 0.0_RP
@@ -1684,13 +1684,13 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
 					end do 
 
 !$omp parallel do schedule(runtime)	private(id, corrector)			
-					do i = 1, MLIter(1,ML_EID)
+					do i = 1, depth(0) % n(1,ML_E)
 						do j = nLevel, 1, -1
 						    corrector = cL(j)
-							if (i.le.MLIter(j,ML_EID)) exit
+							if (i.le.depth(0) % n(j,ML_E)) exit
 						end do
 						
-						id = MLIter_eID(i)
+						id = depth(0) % eID(i)
 						
 #ifdef FLOW             
 						mesh % elements(id) % storage % Q    = mesh % elements(id) % storage % Q  + corrector * deltaT * mesh % elements(id) % storage % G_NS
