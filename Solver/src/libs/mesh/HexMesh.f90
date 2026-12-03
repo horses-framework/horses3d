@@ -145,6 +145,8 @@ MODULE HexMeshClass
             procedure :: UpdateFacesWithPartition      => HexMesh_UpdateFacesWithPartition
             procedure :: ConstructGeometry             => HexMesh_ConstructGeometry
             procedure :: ProlongSolutionToFaces        => HexMesh_ProlongSolutionToFaces
+            procedure :: levelListSize                 => HexMesh_LevelListSize
+            procedure :: levelListID                   => HexMesh_LevelListID
             procedure :: ProlongGradientsToFaces       => HexMesh_ProlongGradientsToFaces
             procedure :: PrepareForIO                  => HexMesh_PrepareForIO
             procedure :: Export                        => HexMesh_Export
@@ -1011,6 +1013,65 @@ slavecoord:             DO l = 1, 4
       CALL ReassignZones(self % faces, self % zones)
 
       END SUBROUTINE DeletePeriodicminusfaces
+!
+!////////////////////////////////////////////////////////////////////////
+!
+!     Element/face lists of a level-L evaluation at a halo depth, or the whole mesh when there is no level
+!     (non-MLRK runs build no MLRK lists). list is one of ML_E, ML_E_SEQ, ML_E_MPI, ML_F, ML_F_INTERIOR, ML_F_BOUNDARY,
+!     ML_F_MPI. The MPI lists exist only in MPI runs.
+      pure integer function HexMesh_LevelListSize(self, list, Depth, Level) result(n)
+         implicit none
+         class(HexMesh), intent(in)           :: self
+         integer,        intent(in)           :: list, Depth
+         integer,        intent(in), optional :: Level
+
+         if ( present(Level) ) then
+            n = self % MLRK % depth(Depth) % n(Level, list)
+            return
+         end if
+         select case (list)
+         case (ML_E)          ; n = size(self % elements)
+         case (ML_E_SEQ)      ; n = size(self % elements_sequential)
+         case (ML_E_MPI)      ; n = size(self % elements_mpi)
+         case (ML_F)          ; n = size(self % faces)
+         case (ML_F_INTERIOR) ; n = size(self % faces_interior)
+         case (ML_F_BOUNDARY) ; n = size(self % faces_boundary)
+         case (ML_F_MPI)      ; n = size(self % faces_mpi)
+         case default         ; n = 0
+         end select
+      end function HexMesh_LevelListSize
+
+      pure integer function HexMesh_LevelListID(self, list, Depth, k, Level) result(id)
+         implicit none
+         class(HexMesh), intent(in)           :: self
+         integer,        intent(in)           :: list, Depth, k
+         integer,        intent(in), optional :: Level
+
+         if ( present(Level) ) then
+            associate( lists => self % MLRK % depth(Depth) )
+            select case (list)
+            case (ML_E)          ; id = lists % eID(k)
+            case (ML_E_SEQ)      ; id = lists % eID_Seq(k)
+            case (ML_E_MPI)      ; id = lists % eID_MPI(k)
+            case (ML_F)          ; id = lists % fID(k)
+            case (ML_F_INTERIOR) ; id = lists % fID_Interior(k)
+            case (ML_F_BOUNDARY) ; id = lists % fID_Boundary(k)
+            case (ML_F_MPI)      ; id = lists % fID_MPI(k)
+            case default         ; id = 0
+            end select
+            end associate
+            return
+         end if
+         select case (list)
+         case (ML_E, ML_F)    ; id = k
+         case (ML_E_SEQ)      ; id = self % elements_sequential(k)
+         case (ML_E_MPI)      ; id = self % elements_mpi(k)
+         case (ML_F_INTERIOR) ; id = self % faces_interior(k)
+         case (ML_F_BOUNDARY) ; id = self % faces_boundary(k)
+         case (ML_F_MPI)      ; id = self % faces_mpi(k)
+         case default         ; id = 0
+         end select
+      end function HexMesh_LevelListID
 !
 !////////////////////////////////////////////////////////////////////////
 !
