@@ -18,6 +18,7 @@ module SpatialDiscretization
       use FluidData
       use RotationData
       use RotaryFaceRotations
+      use SpatialDiscretizationSRF
       use VariableConversion, only: NSGradientVariables_STATE, GetNSViscosity, NSGradientVariables_ENTROPY, &
                                     GetGradientValues_f, NSGradientVariables_ENERGY, get_laminar_mu_kappa, &
                                     set_getVelocityGradients
@@ -63,6 +64,9 @@ module SpatialDiscretization
          character(len=*), parameter      :: gradient_variables_key = "gradient variables"
          character(len=LINE_LENGTH)       :: gradient_variables
          real(RP)                         :: hnmin, hnmax
+         real(kind=RP)                    :: omega_magnitude
+         real(kind=RP)                    :: omega_nondim(NDIM)
+         type(RefValues_t)                :: refValues_updated
 
          if (.not. sem % mesh % child) then ! If this is a child mesh, all these constructs were already initialized for the parent mesh
 
@@ -78,7 +82,20 @@ module SpatialDiscretization
                write(STD_OUT,'(/)')
             end if
 
-            call DescribeRotation(CountRotaryFaces(sem % mesh))
+            ! Read SRF angular speed (axis and center already set by InitializeRotationFromControl)
+            omega_magnitude = 0.0_RP
+            if (rotationParams % srfEnabled) then
+               omega_magnitude = controlVariables % doublePrecisionValueForKey("rotation rate")
+               omega_nondim = omega_magnitude * rotationParams % axis * Lref / refValues % V
+               call SetSRF(omega_nondim)
+
+               ! Update refValues with omega
+               refValues_updated = refValues
+               refValues_updated % omega = omega_nondim
+               call SetRefValues(refValues_updated)
+            end if
+
+            call DescribeRotation(omega_magnitude, CountRotaryFaces(sem % mesh))
    !
    !        Initialize inviscid discretization
    !        ----------------------------------
@@ -594,6 +611,11 @@ module SpatialDiscretization
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
                   call randomTrip % getTripSource( e % geom % x(:,i,j,k), e % storage % S_NS(:,i,j,k) )
                end do                  ; end do                ; end do
+               if (rotationParams % srfEnabled) then
+                  do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
+                     call Source_Rotref(e % storage % Q(:,i,j,k), rotationParams % omega, e % storage % S_NS(:,i,j,k))
+                  end do                  ; end do                ; end do
+               end if
                end associate
             end do
 !$omp end do
@@ -934,6 +956,11 @@ module SpatialDiscretization
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
                   call randomTrip % getTripSource( e % geom % x(:,i,j,k), e % storage % S_NS(:,i,j,k) )
                end do                  ; end do                ; end do
+               if (rotationParams % srfEnabled) then
+                  do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
+                     call Source_Rotref(e % storage % Q(:,i,j,k), rotationParams % omega, e % storage % S_NS(:,i,j,k))
+                  end do                  ; end do                ; end do
+               end if
                end associate
             end do
 !$omp end do
@@ -1263,6 +1290,11 @@ module SpatialDiscretization
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
                   call randomTrip % getTripSource( e % geom % x(:,i,j,k), e % storage % S_NS(:,i,j,k) )
                end do                  ; end do                ; end do
+               if (rotationParams % srfEnabled) then
+                  do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
+                     call Source_Rotref(e % storage % Q(:,i,j,k), rotationParams % omega, e % storage % S_NS(:,i,j,k))
+                  end do                  ; end do                ; end do
+               end if
                end associate
             end do
 !$omp end do
@@ -1491,6 +1523,11 @@ module SpatialDiscretization
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
                   call randomTrip % getTripSource( e % geom % x(:,i,j,k), e % storage % S_NS(:,i,j,k) )
                end do                  ; end do                ; end do
+               if (rotationParams % srfEnabled) then
+                  do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
+                     call Source_Rotref(e % storage % Q(:,i,j,k), rotationParams % omega, e % storage % S_NS(:,i,j,k))
+                  end do                  ; end do                ; end do
+               end if
                end associate
             end do
 !$omp end do
@@ -1580,7 +1617,11 @@ module SpatialDiscretization
 !
 !        Compute inviscid contravariant flux
 !        -----------------------------------
-         call HyperbolicDiscretization % ComputeInnerFluxes ( e , EulerFlux, inviscidContravariantFlux )
+         if (rotationParams % srfEnabled) then
+            call ComputeInnerFluxes_SRF(e, inviscidContravariantFlux)
+         else
+            call HyperbolicDiscretization % ComputeInnerFluxes ( e , EulerFlux, inviscidContravariantFlux )
+         end if
 !
 !        Compute viscous contravariant flux
 !        ----------------------------------
@@ -1664,7 +1705,11 @@ module SpatialDiscretization
 !
 !        Compute inviscid contravariant flux
 !        -----------------------------------
-         call HyperbolicDiscretization % ComputeInnerFluxes ( e , EulerFlux, inviscidContravariantFlux )
+         if (rotationParams % srfEnabled) then
+            call ComputeInnerFluxes_SRF(e, inviscidContravariantFlux)
+         else
+            call HyperbolicDiscretization % ComputeInnerFluxes ( e , EulerFlux, inviscidContravariantFlux )
+         end if
 !
 !        Compute viscous contravariant flux
 !        ----------------------------------
@@ -1706,7 +1751,11 @@ module SpatialDiscretization
 !
 !           Compute sharp fluxes for skew-symmetric approximations
 !           ------------------------------------------------------
-            call HyperbolicDiscretization % ComputeSplitFormFluxes(e, inviscidContravariantFlux, fSharp, gSharp, hSharp)
+            if (rotationParams % srfEnabled) then
+               call ComputeSplitFormFluxes_SRF(e, inviscidContravariantFlux, fSharp, gSharp, hSharp)
+            else
+               call HyperbolicDiscretization % ComputeSplitFormFluxes(e, inviscidContravariantFlux, fSharp, gSharp, hSharp)
+            end if
 !
 !           Perform the Weak volume green integral
 !           --------------------------------------
@@ -1805,26 +1854,30 @@ module SpatialDiscretization
             visc_flux = 0.0_RP
          end if
 
-         do j = 0, f % Nf(2)
-            do i = 0, f % Nf(1)
+         if (rotationParams % srfEnabled) then
+            call computeFaceFlux_SRF(f, visc_flux, Avisc_flux, flux)
+         else
+            do j = 0, f % Nf(2)
+               do i = 0, f % Nf(1)
 !
 !              --------------
 !              Invscid fluxes
 !              --------------
 !
-               call RiemannSolver(QLeft  = f % storage(1) % Q(:,i,j), &
-                                  QRight = f % storage(2) % Q(:,i,j), &
-                                  nHat   = f % geom % normal(:,i,j), &
-                                  t1     = f % geom % t1(:,i,j), &
-                                  t2     = f % geom % t2(:,i,j), &
-                                  flux   = inv_flux(:,i,j) )
+                  call RiemannSolver(QLeft  = f % storage(1) % Q(:,i,j), &
+                                     QRight = f % storage(2) % Q(:,i,j), &
+                                     nHat   = f % geom % normal(:,i,j), &
+                                     t1     = f % geom % t1(:,i,j), &
+                                     t2     = f % geom % t2(:,i,j), &
+                                     flux   = inv_flux(:,i,j) )
 !
 !              Multiply by the Jacobian
 !              ------------------------
-               flux(:,i,j) = ( inv_flux(:,i,j) - visc_flux(:,i,j)) * f % geom % jacobian(i,j) - Avisc_flux(:,i,j)
+                  flux(:,i,j) = ( inv_flux(:,i,j) - visc_flux(:,i,j)) * f % geom % jacobian(i,j) - Avisc_flux(:,i,j)
 
+               end do
             end do
-         end do
+         end if
 !
 !        ---------------------------
 !        Return the flux to elements
@@ -1898,26 +1951,30 @@ module SpatialDiscretization
             visc_flux = 0.0_RP
          end if
 
-         do j = 0, f % Nf(2)
-            do i = 0, f % Nf(1)
+         if (rotationParams % srfEnabled) then
+            call computeFaceFlux_SRF(f, visc_flux, Avisc_flux, flux)
+         else
+            do j = 0, f % Nf(2)
+               do i = 0, f % Nf(1)
 !
 !              --------------
 !              Invscid fluxes
 !              --------------
 !
-               call RiemannSolver(QLeft  = f % storage(1) % Q(:,i,j), &
-                                  QRight = f % storage(2) % Q(:,i,j), &
-                                  nHat   = f % geom % normal(:,i,j), &
-                                  t1     = f % geom % t1(:,i,j), &
-                                  t2     = f % geom % t2(:,i,j), &
-                                  flux   = inv_flux(:,i,j) )
+                  call RiemannSolver(QLeft  = f % storage(1) % Q(:,i,j), &
+                                     QRight = f % storage(2) % Q(:,i,j), &
+                                     nHat   = f % geom % normal(:,i,j), &
+                                     t1     = f % geom % t1(:,i,j), &
+                                     t2     = f % geom % t2(:,i,j), &
+                                     flux   = inv_flux(:,i,j) )
 !
 !              Multiply by the Jacobian
 !              ------------------------
-               flux(:,i,j) = ( inv_flux(:,i,j) - visc_flux(:,i,j)) * f % geom % jacobian(i,j) - Avisc_flux(:,i,j)
+                  flux(:,i,j) = ( inv_flux(:,i,j) - visc_flux(:,i,j)) * f % geom % jacobian(i,j) - Avisc_flux(:,i,j)
 
+               end do
             end do
-         end do
+         end if
 !
 !        ---------------------------
 !        Return the flux to elements: The sign in eR % storage % FstarB has already been accouted.
@@ -2043,21 +2100,25 @@ module SpatialDiscretization
 
       end if
 
-      do j = 0, f % Nf(2)
-         do i = 0, f % Nf(1)
+      if (rotationParams % srfEnabled) then
+         call computeBoundaryFaceFlux_SRF(f, visc_flux, fStar)
+      else
+         do j = 0, f % Nf(2)
+            do i = 0, f % Nf(1)
 !
 !           Hyperbolic part
 !           -------------
-            call RiemannSolver(QLeft  = f % storage(1) % Q(:,i,j), &
-                               QRight = f % storage(2) % Q(:,i,j), &
-                               nHat   = f % geom % normal(:,i,j), &
-                               t1     = f % geom % t1(:,i,j), &
-                               t2     = f % geom % t2(:,i,j), &
-                               flux   = inv_flux)
+               call RiemannSolver(QLeft  = f % storage(1) % Q(:,i,j), &
+                                  QRight = f % storage(2) % Q(:,i,j), &
+                                  nHat   = f % geom % normal(:,i,j), &
+                                  t1     = f % geom % t1(:,i,j), &
+                                  t2     = f % geom % t2(:,i,j), &
+                                  flux   = inv_flux)
 
-            fStar(:,i,j) = (inv_flux - visc_flux(:,i,j) ) * f % geom % jacobian(i,j)
+               fStar(:,i,j) = (inv_flux - visc_flux(:,i,j) ) * f % geom % jacobian(i,j)
+            end do
          end do
-      end do
+      end if
 
       Sidearray = (/1, HMESH_NONE/)
       call f % ProjectFluxToElements(NCONS, fStar, Sidearray)

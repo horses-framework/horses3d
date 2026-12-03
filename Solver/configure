@@ -42,6 +42,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Euler/MLRK_FourLevels \
             ./Euler/MLRK_PartitionLevels \
             ./Euler/Cylinder_ErrorEstimation_pAdaptationRL \
+            ./Euler/IsentropicVortexSRF \
             ./NavierStokes/Convergence \
             ./NavierStokes/Convergence_energy \
             ./NavierStokes/Convergence_entropy \
@@ -90,6 +91,8 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/LambVector \
             ./NavierStokes/LambVectorCube \
             ./NavierStokes/RotaryPeriodic \
+            ./NavierStokes/SRFBlade \
+            ./NavierStokes/SRFPeriodic \
             ./IncompressibleNS/Convergence \
             ./IncompressibleNS/Kovasznay \
             ./IncompressibleNS/TaylorGreen \
