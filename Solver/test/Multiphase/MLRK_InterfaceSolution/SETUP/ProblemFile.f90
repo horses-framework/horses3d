@@ -552,7 +552,8 @@ END DO
             type(FTAssertionsManager), pointer  :: sharedManager
             real(kind=RP)                       :: sums(NCONS,N_LEVELS)
             integer                             :: nElemLevel(N_LEVELS), eID, ivar, lev
-            character(len=64)                   :: msg
+            real(kind=RP)                       :: momScale
+            character(len=128)                  :: msg
 
             sums       = 0.0_RP
             nElemLevel = 0
@@ -578,10 +579,19 @@ END DO
             do lev = 1, N_LEVELS
                write(msg,'(A,I2)') "Elements in level", lev
                call FTAssertEqual(expectedValue = expectedCount(lev), actualValue = nElemLevel(lev), msg = trim(msg))
+!              The y and z momentum sums are at round-off of the momentum field, so the momentum
+!              components are compared against the largest momentum sum of the level.
+               momScale = maxval(refSums(IMSQRHOU:IMSQRHOW,lev))
                do ivar = 1, NCONS
-                  write(msg,'(A,I2,A,I2)') "sum |Q| of variable", ivar, " in level", lev
-                  call FTAssertEqual(expectedValue = refSums(ivar,lev), actualValue = sums(ivar,lev), &
-                                     tol = TOL, msg = trim(msg))
+                  if ( ivar >= IMSQRHOU .and. ivar <= IMSQRHOW ) then
+                     write(msg,'(A,I2,A,I2,A,ES24.16,A,ES24.16)') "sum |Q| of variable", ivar, " in level", lev, &
+                                                                 ": expected", refSums(ivar,lev), ", got", sums(ivar,lev)
+                     call FTAssert(test = abs(sums(ivar,lev) - refSums(ivar,lev)) <= TOL * momScale, msg = trim(msg))
+                  else
+                     write(msg,'(A,I2,A,I2)') "sum |Q| of variable", ivar, " in level", lev
+                     call FTAssertEqual(expectedValue = refSums(ivar,lev), actualValue = sums(ivar,lev), &
+                                        tol = TOL, msg = trim(msg))
+                  end if
                end do
             end do
 
