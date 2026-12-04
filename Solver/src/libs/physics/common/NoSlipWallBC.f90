@@ -48,6 +48,7 @@ module NoSlipWallBCClass
 #endif
 #ifdef FLOW
       real(kind=RP)     :: vWall(NDIM)
+      real(kind=RP)     :: wallOmega     ! Scalar rotation rate (rad/s) about rotationParams % axis/center (SRF only)
 #endif
 #ifdef CAHNHILLIARD
       real(kind=RP)     :: thetaw
@@ -204,6 +205,13 @@ module NoSlipWallBCClass
          else
             ConstructNoSlipWallBC % vWall = 0.0_RP
          end if
+!
+         if ( bcdict % ContainsKey("wall rotation rate") ) then
+            ConstructNoSlipWallBC % wallOmega = bcdict % doublePrecisionValueForKey("wall rotation rate") &
+                                                 * Lref / refValues % V
+         else
+            ConstructNoSlipWallBC % wallOmega = 0.0_RP
+         end if
 #endif
 #ifdef CAHNHILLIARD
          call GetValueWithDefault(bcdict, "contact angle", 90.0_RP, ConstructNoSlipWallBC % thetaw)
@@ -279,16 +287,28 @@ module NoSlipWallBCClass
          real(kind=RP),          intent(in)    :: t
          real(kind=RP),          intent(in)    :: nHat(NDIM)
          real(kind=RP),          intent(inout) :: Q(NCONS)
-         real(kind=RP)                         :: e_int, invRho
 
+         real(kind=RP) :: u_wall(NDIM)
+         real(kind=RP) :: effectiveOmega(NDIM)
+         real(kind=RP) :: e_int, invRho
 #if defined (SPALARTALMARAS)
          Q(IRHOTHETA)   = -Q(IRHOTHETA)
 #endif
+
+         if ( rotationParams % srfEnabled ) then
+            ! omega is already non-dimensional, so omega x r gives non-dim velocity directly
+            effectiveOmega = self % wallOmega * rotationParams % axis
+            u_wall = FrameVelocity(effectiveOmega, x, rotationParams % center)
+         else
+            u_wall = self % vWall
+         end if
+
          ! internal energy BEFORE overwriting the momentum
          invRho = 1.0_RP / Q(IRHO)
          e_int  = invRho*(Q(IRHOE) - 0.5_RP*invRho*(POW2(Q(IRHOU))+POW2(Q(IRHOV))+POW2(Q(IRHOW))))
 
-         Q(IRHOU:IRHOW) = 2.0_RP * Q(IRHO)*self % vWall - Q(IRHOU:IRHOW)
+         Q(IRHOU:IRHOW) = 2.0_RP * Q(IRHO)*u_wall - Q(IRHOU:IRHOW)
+
 !        This boundary condition should be
 !        ---------------------------------
          !Q(IRHOU:IRHOW) = Q(IRHOU:IRHOW) - 2.0_RP * sum(Q(IRHOU:IRHOW)*nHat)*nHat
@@ -324,13 +344,22 @@ module NoSlipWallBCClass
          real(kind=RP)  :: Q_aux(NCONS), U1
          real(kind=RP)  :: e_int
          real(kind=RP)  :: invRho
+         real(kind=RP) :: u_wall(NDIM)
+         real(kind=RP) :: effectiveOmega(NDIM)
+
+         if ( rotationParams % srfEnabled ) then
+            effectiveOmega = self % wallOmega * rotationParams % axis
+            u_wall = FrameVelocity(effectiveOmega, x, rotationParams % center)
+         else
+            u_wall = self % vWall
+         end if
 
          invRho = 1.0_RP / Q(IRHO)
          e_int = invRho*(Q(IRHOE) - 0.5_RP*invRho*(POW2(Q(IRHOU))+POW2(Q(IRHOV))+POW2(Q(IRHOW))))
       
          Q_aux(IRHO) = Q(IRHO)
-         Q_aux(IRHOU:IRHOW) = Q(IRHO)*self % vWall
-         Q_aux(IRHOE) = Q(IRHO)*((1.0_RP-self % wallType)*e_int + self % wallType*self % eWall + 0.5_RP*sum(self % vWall*self % vWall))
+         Q_aux(IRHOU:IRHOW) = Q(IRHO)*u_wall
+         Q_aux(IRHOE) = Q(IRHO)*((1.0_RP-self % wallType)*e_int + self % wallType*self % eWall + 0.5_RP*sum(u_wall*u_wall))
 #if defined (SPALARTALMARAS)
          Q_aux(IRHOTHETA) = 0.0_RP
 #endif
@@ -365,6 +394,8 @@ module NoSlipWallBCClass
 !        ---------------
 !
          real(kind=RP)  :: viscWork, heatFlux, invRho, u, v, w
+         real(kind=RP)  :: u_wall(NDIM)
+         real(kind=RP)  :: effectiveOmega(NDIM)
 
          invRho = 1.0_RP / Q(IRHO)
          u      = invRho * Q(IRHOU)
@@ -373,8 +404,15 @@ module NoSlipWallBCClass
          viscWork = u*flux(IRHOU) + v*flux(IRHOV) + w*flux(IRHOW)
          heatFlux = flux(IRHOE) - viscWork
 
+         if ( rotationParams % srfEnabled ) then
+            effectiveOmega = self % wallOmega * rotationParams % axis
+            u_wall = FrameVelocity(effectiveOmega, x, rotationParams % center)
+         else
+            u_wall = self % vWall
+         end if
+
          flux(IRHO)  = 0.0_RP
-         flux(IRHOE) = sum(self % vWall*flux(IRHOU:IRHOW)) + self % wallType * heatFlux  ! 0 (Adiabatic)/ heatFlux (Isothermal)
+         flux(IRHOE) = sum(u_wall*flux(IRHOU:IRHOW)) + self % wallType * heatFlux  ! 0 (Adiabatic)/ heatFlux (Isothermal)
 
       end subroutine NoSlipWallBC_FlowNeumann
 #endif

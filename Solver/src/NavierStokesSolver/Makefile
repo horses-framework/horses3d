@@ -24,7 +24,8 @@ AR=ar
 RANLIB=ranlib
 PROG=./bin/horses3d.ns
 
-OBJS_HORSES=	SpatialDiscretization \
+OBJS_HORSES=	SpatialDiscretizationSRF \
+				SpatialDiscretization \
 				main  
 
 OBJS_HORSES_BUILD=$(foreach obj,$(OBJS_HORSES),./build/$(obj).o)

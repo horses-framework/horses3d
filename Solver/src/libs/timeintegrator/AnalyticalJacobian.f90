@@ -95,6 +95,15 @@ contains
          error stop
       end if
 !
+!     The rotating reference frame fluxes and source are not in the analytical Jacobian
+!     ---------------------------------------------------------------------------------
+      if (rotationParams % srfEnabled) then
+         if (MPI_Process % isRoot) then
+            write(STD_OUT,'(A)') "ERROR: the analytical Jacobian does not support the rotating reference frame yet"
+         end if
+         error stop
+      end if
+!
 !     Construct parent
 !     ----------------
       call this % JacobianComputer_t % construct (mesh, nEqn, controlVariables)

@@ -49,6 +49,9 @@ module FreeSlipWallBCClass
 #ifdef CAHNHILLIARD
       real(kind=RP)     :: thetaw
 #endif
+#ifdef FLOW
+      real(kind=RP)     :: wallOmega     ! Scalar rotation rate (rad/s) about rotationParams % axis/center (SRF only)
+#endif
       contains
          procedure         :: Destruct          => FreeSlipWallBC_Destruct
          procedure         :: Describe          => FreeSlipWallBC_Describe
@@ -195,6 +198,14 @@ module FreeSlipWallBCClass
 #ifdef CAHNHILLIARD
          call GetValueWithDefault(bcdict, "contact angle", 90.0_RP, ConstructFreeSlipWallBC % thetaw)
 #endif
+#ifdef FLOW
+         if ( bcdict % ContainsKey("wall rotation rate") ) then
+            ConstructFreeSlipWallBC % wallOmega = bcdict % doublePrecisionValueForKey("wall rotation rate") &
+                                                   * Lref / refValues % V
+         else
+            ConstructFreeSlipWallBC % wallOmega = 0.0_RP
+         end if
+#endif
 
          close(fid)
          call bcdict % Destruct
@@ -273,10 +284,28 @@ module FreeSlipWallBCClass
 !        ---------------
 !
          real(kind=RP) :: qNorm, pressure_aux
+         real(kind=RP) :: qNormRel
+         real(kind=RP) :: u_wall(NDIM)
+         real(kind=RP) :: effectiveOmega(NDIM)
+         real(kind=RP) :: e_int, invRho
 
          qNorm = nHat(IX) * Q(IRHOU) + nHat(IY) * Q(IRHOV) + nHat(IZ) * Q(IRHOW)
 
-         Q(IRHOU:IRHOW) = Q(IRHOU:IRHOW) - 2.0_RP * qNorm * nHat
+         ! internal energy BEFORE overwriting the momentum
+         invRho = 1.0_RP / Q(IRHO)
+         e_int  = invRho*(Q(IRHOE) - 0.5_RP*invRho*(POW2(Q(IRHOU))+POW2(Q(IRHOV))+POW2(Q(IRHOW))))
+
+         if ( rotationParams % srfEnabled ) then
+            effectiveOmega = self % wallOmega * rotationParams % axis
+            u_wall = FrameVelocity(effectiveOmega, x, rotationParams % center)
+            qNormRel = qNorm - Q(IRHO)*sum(u_wall*nHat)
+            Q(IRHOU:IRHOW) = Q(IRHOU:IRHOW) - 2.0_RP * qNormRel * nHat
+         else
+            Q(IRHOU:IRHOW) = Q(IRHOU:IRHOW) - 2.0_RP * qNorm * nHat
+         end if
+
+         ! rebuild total energy from the PRESERVED internal energy + the new kinetic energy
+         Q(IRHOE) = Q(IRHO)*e_int + 0.5_RP*invRho*(POW2(Q(IRHOU))+POW2(Q(IRHOV))+POW2(Q(IRHOW)))
 
          !Isothermal BC
          pressure_aux = Q(IRHO) * self % Twall / (refValues % T * dimensionless % gammaM2)
@@ -304,7 +333,6 @@ module FreeSlipWallBCClass
 !        Local variables
 !        ---------------
 !
-         real(kind=RP)  :: rhou_n
          real(kind=RP)  :: Q_aux(NCONS)
 
          Q_aux(IRHO) = Q(IRHO)
