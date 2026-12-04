@@ -2842,7 +2842,7 @@ module RiemannSolvers_NS
          REAL(KIND=RP) :: ul  , vl   , wl   , pleft , ql  , hl  , betal, qul
          REAL(KIND=RP) :: ur  , vr   , wr   , pright, qr  , hr  , betar, qur
          REAL(KIND=RP) :: rtd , utd_abs, vtd_abs, wtd_abs, utd_rel, vtd_rel, wtd_rel
-         REAL(KIND=RP) :: htd , atd2, atd, qtd
+         REAL(KIND=RP) :: htd , atd2, atd, qtd, qtd_abs
          REAL(KIND=RP) :: dw1 , sp1  , sp1m , hd1m  , eta1, udw1, rql
          REAL(KIND=RP) :: dw4 , sp4  , sp4p , hd4   , eta4, udw4, rqr
          REAL(KIND=RP) :: ds = 1.0_RP
@@ -2899,6 +2899,7 @@ module RiemannSolvers_NS
          atd2 = (gamma-1._RP)*(htd - 0.5_RP*(utd_abs*utd_abs + vtd_abs*vtd_abs + wtd_abs*wtd_abs))
          atd = sqrt(atd2)
          qtd = utd_rel*nHat(1) + vtd_rel*nHat(2) + wtd_rel*nHat(3)
+         qtd_abs = utd_abs*nHat(1) + vtd_abs*nHat(2) + wtd_abs*nHat(3)
 !
          IF(qtd >= 0.0_RP) THEN
 
@@ -2913,7 +2914,7 @@ module RiemannSolvers_NS
             flux(2) = ds*(rql*ul + pleft*nHat(1) + udw1*(utd_abs - atd*nHat(1)))
             flux(3) = ds*(rql*vl + pleft*nHat(2) + udw1*(vtd_abs - atd*nHat(2)))
             flux(4) = ds*(rql*wl + pleft*nHat(3) + udw1*(wtd_abs - atd*nHat(3)))
-            flux(5) = ds*(rhoe*ql + pleft*qul + udw1*(htd - qtd*atd))
+            flux(5) = ds*(rhoe*ql + pleft*qul + udw1*(htd - qtd_abs*atd))
 
          ELSE
 
@@ -2928,7 +2929,7 @@ module RiemannSolvers_NS
             flux(2) = ds*(rqr*ur + pright*nHat(1) - udw4*(utd_abs + atd*nHat(1)))
             flux(3) = ds*(rqr*vr + pright*nHat(2) - udw4*(vtd_abs + atd*nHat(2)))
             flux(4) = ds*(rqr*wr + pright*nHat(3) - udw4*(wtd_abs + atd*nHat(3)))
-            flux(5) = ds*(rhoen*qr + pright*qur - udw4*(htd + qtd*atd))
+            flux(5) = ds*(rhoen*qr + pright*qur - udw4*(htd + qtd_abs*atd))
          ENDIF
 
          end associate

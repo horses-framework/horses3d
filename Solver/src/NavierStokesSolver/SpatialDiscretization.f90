@@ -85,6 +85,11 @@ module SpatialDiscretization
             ! Read SRF angular speed (axis and center already set by InitializeRotationFromControl)
             omega_magnitude = 0.0_RP
             if (rotationParams % srfEnabled) then
+               if (.not. controlVariables % containsKey("rotation rate")) then
+                  write(STD_OUT,'(A)') 'Rotating reference frame: "rotation rate" is missing in the control file.'
+                  errorMessage(STD_OUT)
+                  error stop
+               end if
                omega_magnitude = controlVariables % doublePrecisionValueForKey("rotation rate")
                omega_nondim = omega_magnitude * rotationParams % axis * Lref / refValues % V
                call SetSRF(omega_nondim)

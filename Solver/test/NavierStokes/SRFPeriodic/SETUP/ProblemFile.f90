@@ -526,15 +526,15 @@ end module ProblemFileFunctions
 
 #if defined(NAVIERSTOKES)
   
-            real(kind=RP), parameter :: residuals(5) = [ 2.0447700254842E-03_RP, &
-                                                         4.0164453940246E-03_RP, &
-                                                         4.937007539128744E-01_RP,  &
-                                                         4.934057057126893E-01_RP, &
-                                                         6.22338527654207E-02_RP]
+            real(kind=RP), parameter :: residuals(5) = [ 2.0442742608557385E-03_RP, &
+                                                         4.0078137960000149E-03_RP, &
+                                                         4.9369575419647882E-01_RP,  &
+                                                         4.9340070932503455E-01_RP, &
+                                                         6.2153289767911124E-02_RP]
 
-            real(kind=RP), parameter           :: probe_u = -2.910759568187E-05_RP
-            real(kind=RP), parameter           :: cd     = -4.4197805035223663_RP
-            real(kind=RP), parameter           :: cl     = -1994.7289076036993_RP
+            real(kind=RP), parameter           :: probe_u = -2.9046795014364690E-05_RP
+            real(kind=RP), parameter           :: cd     = -4.4197805255827625E+00_RP
+            real(kind=RP), parameter           :: cl     = -1.9947289076099094E+03_RP
 
 !
 
