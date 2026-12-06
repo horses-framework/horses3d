@@ -475,7 +475,9 @@ which mesh 32 at high P may exceed. A final job per case merges them, writes the
 errors and orders and the result of the comparison to the job summary, fails if a run
 has no result, and uploads `errors.csv`, `convergence.png` and the control files, logs
 and problem files of the runs. The default sweep, P = 3 to 6 on meshes 4, 8 and 16 for
-every case, takes about 15 to 20 minutes for all cases.
+every case, takes about 80 minutes, set by MU at P = 6. The run jobs of the other cases
+finish in under 20 minutes, but every report job waits for all the run jobs, so to get the
+results of one case sooner, run that case alone.
 
 GitHub shows the Run workflow button only for workflows on the default branch. On
 another branch, once the workflow has run in the repository, use the GitHub CLI:
@@ -522,7 +524,9 @@ skipped pairs do not depend on the meshes. No mesh files are kept in this reposi
 * `sweeps.json`: default orders and meshes of each case, used by `run.py` and the workflow.
 * `<case>/reference.csv`: errors of the default sweep of the committed case, written by
   `run.py --write-reference` from a workflow run with the solver of upstream master
-  6c750adef (gfortran 15.2, RELEASE). Maintaining the suite explains how to regenerate it.
+  6c750adef, and for MU with that of a035ac4d2, which includes
+  [#429](https://github.com/horses-framework/horses3d/pull/429) (gfortran 15.2, RELEASE).
+  Maintaining the suite explains how to regenerate it.
 
 ## Results
 
@@ -533,10 +537,10 @@ gives the order of every variable between consecutive meshes, and the lowest of 
 
 | P | NS | Euler | NSSA | iNS | MU | CAA |
 |---|---|---|---|---|---|---|
-| 3 | 3.18 (3.08) | 3.68 (3.41) | 3.11 (3.07) | 3.82 (3.18) | 3.03 (2.47) | 3.16 (3.13) |
-| 4 | 4.31 (3.92) | 4.59 (4.33) | 4.48 (4.09) | 4.83 (4.01) | 3.96 (2.52) | 4.34 (4.29) |
-| 5 | 5.18 (5.04) | 5.67 (5.45) | 5.05 (5.00) | 5.68 (5.06) | 5.03 (4.95) | 5.32 (5.17) |
-| 6 | 6.75 (6.16) | 6.91 (6.65) | 6.66 (6.12) | 6.98 (6.00) | 6.17 (6.14) | 6.43 (6.37) |
+| 3 | 3.18 (3.08) | 3.68 (3.41) | 3.11 (3.07) | 3.82 (3.18) | 3.03 (2.41) | 3.16 (3.13) |
+| 4 | 4.31 (3.92) | 4.59 (4.33) | 4.48 (4.09) | 4.83 (4.01) | 4.05 (3.53) | 4.34 (4.29) |
+| 5 | 5.18 (5.04) | 5.67 (5.45) | 5.05 (5.00) | 5.68 (5.06) | 5.05 (5.00) | 5.32 (5.17) |
+| 6 | 6.75 (6.16) | 6.91 (6.65) | 6.66 (6.12) | 6.98 (6.00) | 6.06 (6.05) | 6.43 (6.37) |
 
 * These are the orders of short runs between two meshes, not asymptotic rates. The runs
   end at t = 0.02 (200 steps), or at t = 2e-4 in MU, whose explicit time step is limited
@@ -545,21 +549,23 @@ gives the order of every variable between consecutive meshes, and the lowest of 
   spatial operator at the nodes, which is the residual printed at iteration 0 of each log
   (maximum norm). Between meshes 8 and 16 its order is about P in CAA, between P - 0.7
   and P + 0.4 in Euler, between P - 1.6 and P + 0.2 in NS, NSSA and iNS (lowest at even
-  P, from BR1), and between P - 2.7 and P + 0.1 in MU (lowest in c at even P). The
+  P, from BR1), and between P - 3.1 and P + 0.1 in MU (lowest in c at even P). The
   dissipation of the scheme damps part of this error during the run, faster on finer
   meshes, so the orders change with the final time and with the meshes.
 * Every variable converges at order P - 0.1 or higher between meshes 8 and 16, except in
-  MU: the momentum at P = 3 and 4, and c at P = 4. In iNS and MU the total is mostly the
+  MU, where c and the x and y momentum at P = 3 and 4, and the z momentum at P = 3,
+  converge at orders between P - 0.6 and P - 0.2. In iNS and MU the total is mostly the
   pressure error (at least 90% of the squared total on mesh 16, 71% in iNS at P = 6), so
   the order of the total is the order of the pressure.
 * One-off runs on finer meshes with the same final time give the orders below (CI does
-  not run them). NS and iNS at P = 5 and 6 and NSSA at P = 6 used half the time step; MU
-  at P = 5 and 6 used dt = 2e-7. Most orders rise. In NS and NSSA the odd P stay near P
-  and the even P rise well above P, as expected from BR1. The iNS total falls at P = 5
-  and 6; at P = 6 the density error, of order about P, grows to a third of the squared
-  total on mesh 32. In MU, c stays below P at P = 3, and at P = 4 the momentum falls to
-  3.6 between meshes 24 and 32. In Euler at P = 6, halving the step changes the mesh-32
-  errors (about 4e-13) by at most 1.6e-4 relative.
+  not run them). NS and iNS at P = 5 and 6 and NSSA at P = 6 used half the time step.
+  Most orders rise. In NS and NSSA the odd P stay near P and the even P rise well above
+  P, as expected from BR1. The iNS total falls at P = 5 and 6; at P = 6 the density
+  error, of order about P, grows to a third of the squared total on mesh 32. In Euler at
+  P = 6, halving the step changes the mesh-32 errors (about 4e-13) by at most 1.6e-4
+  relative. MU isn't in the table: its runs on finer meshes were made before
+  [#429](https://github.com/horses-framework/horses3d/pull/429) changed its Cahn-Hilliard
+  penalty, and weren't repeated.
 
 | Case, meshes | P = 3 | P = 4 | P = 5 | P = 6 |
 |---|---|---|---|---|
@@ -567,16 +573,14 @@ gives the order of every variable between consecutive meshes, and the lowest of 
 | Euler, 16-32 | 3.62 (3.53) | 5.04 (4.58) | 6.05 (5.63) | 6.89 (6.11) |
 | NSSA, 16-32 | 3.18 (3.11) | 4.82 (4.56) | 5.14 (5.06) | 7.28 (6.79) |
 | iNS, 16-32 | 3.85 (3.14) | 5.00 (4.06) | 5.55 (5.06) | 6.83 (6.11) |
-| MU, 16-24 | 3.05 (2.60) | 4.19 (4.18) | 5.08 (4.95) | 6.30 (6.24) |
-| MU, 24-32 | 3.06 (2.73) | 4.45 (3.62) | | |
 | CAA, 16-32 | 3.32 (3.15) | 4.62 (4.54) | 6.04 (5.89) | 6.91 (6.80) |
 
 * Runs five times longer (t = 0.1) give these orders of the total error between meshes 8
   and 16 for P = 3 to 6: NS 3.51, 5.04, 5.12, 7.81; NSSA 3.34, 5.29, 5.25, 7.33; CAA 4.36,
   5.06, 6.02, 6.91. To run longer, raise `Number of time steps`.
 * Halving the time step changes the errors at P = 6 on mesh 16 by at most 5.3e-5 (iNS),
-  1.1e-6 (MU), 2.3e-7 (Euler), 7.4e-8 (CAA), 6.5e-8 (NSSA) and 2.6e-8 (NS), so they are
-  errors of the spatial discretization.
+  2.4e-5 (MU, from 2.5e-7 to its default 1.25e-7), 2.3e-7 (Euler), 7.4e-8 (CAA), 6.5e-8
+  (NSSA) and 2.6e-8 (NS), so they are errors of the spatial discretization.
 * NS runs at Re = 10 and iNS with a viscosity of 0.01, so that the viscous terms are about
   a fifth of the momentum source; NSSA runs at Re = 100. Euler runs the defaults of
   `horses3d.ns` (Gauss nodes, standard volume integral, Roe flux), and NS the split form
@@ -608,10 +612,14 @@ gives the order of every variable between consecutive meshes, and the lowest of 
   orders or finer meshes may need a smaller `dt`, with more steps to keep the final time.
   In MU the explicit step is limited by Cahn-Hilliard: the limit scales like $h^4$, falls
   steeply with P and grows with the chemical characteristic time. With 20000 s (a small
-  mobility), dt = 1e-6 is stable; at P = 6 on mesh 16, 2.5 times this step is stable and
-  5 times diverges.
-* The default sweeps start at P = 3: at P = 2 the truncation error of the MU momentum
-  does not converge.
+  mobility), dt = 1.25e-7 is stable; at P = 6 on mesh 16, twice this step is stable and
+  four times diverges.
+  [#429](https://github.com/horses-framework/horses3d/pull/429), which moved the BR1
+  interface penalty of the Cahn-Hilliard equation from c to the chemical potential, made
+  this limit between 5 and 20 times smaller: dt = 1e-6, the default before, now diverges
+  there.
+* The default sweeps start at P = 3: at P = 2 the errors of the MU momentum and of c don't
+  converge (orders between -0.1 and 0.6 between meshes 8 and 16).
 * The error sums are rank-local, so run without MPI (OpenMP is fine).
 * The runs are bitwise reproducible, from run to run and with 1 or 4 OpenMP threads.
 
@@ -700,4 +708,7 @@ The suite is also in horses3d-gpu, for NS and MU. `generate.py`, `run.py`, `plot
 `ProblemFile.f90.in`, `sweeps.json`, `.gitignore` and the NS and MU control files and
 references are the same files in both repositories: change them in both, and copy the
 references from here. Only this README, `doc/pages/user_manual/s-verification.md` and
-`mms.yml` (case lists, thread and library settings) differ.
+`mms.yml` (case lists, thread and library settings) differ. For now, horses3d-gpu also
+keeps the MU control file and reference of before
+[#429](https://github.com/horses-framework/horses3d/pull/429), since its multiphase
+solver doesn't have that change yet; copy both when it does.

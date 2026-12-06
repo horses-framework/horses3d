@@ -66,8 +66,8 @@ library.
   reference error of the same mesh and order, or if a run of the default sweep has no
   reference error. A run that diverges, stops early or writes no errors fails too.
 * The orders are those of short runs between two meshes, not asymptotic rates. Between
-  meshes 8 and 16 the order of the total error is between P and P + 1 (3.96 in MU at
-  P = 4), and every variable converges at order P - 0.1 or higher, except some in MU.
+  meshes 8 and 16 the order of the total error is between P and P + 1, and every
+  variable converges at order P - 0.1 or higher, except some in MU.
 * After a change that alters the errors on purpose, check the orders and regenerate the
   reference errors of the case with `run.py --write-reference`.
 
