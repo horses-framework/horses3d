@@ -74,10 +74,21 @@ You call `run.py` with the name of a case, `NS`, `Euler`, `NSSA`, `iNS`, `MU` or
 | `--write-reference` | Writes `<case>/reference.csv` from the errors of the default sweep (step 8). |
 | `--merge FILE ...` | Doesn't run the solver: replaces `<case>/errors.csv` with the rows of these files, such as the `errors.csv` of a GitHub run, and reports them. Give it the `--P`, `--meshes` and `--set` of those runs. |
 | `--home DIR` | Uses the HORSES3D `Solver` directory DIR instead of the one in this checkout. |
+| `-h`, `--help` | Lists the options and exits. |
 
 For each mesh N and order P, `run.py` writes the control file that it runs and the
 solver log to `<case>/CONTROL/`, as `N<N>_P<P>.control` and `N<N>_P<P>.log`, and adds the
-errors to `<case>/errors.csv`. To list the options, run `python3 run.py --help`.
+errors to `<case>/errors.csv`. `plot.py` and `generate.py` take only the name of the case,
+as in `python3 plot.py NS`.
+
+`run.py` and the solver also read these environment variables:
+
+| Variable | What it does |
+|---|---|
+| `COMPILER`, `MODE`, `COMM`, `ENABLE_THREADS`, `PLATFORM`, `EXTRA_FFLAGS` | Build settings of the problem file. Give them the values you built the solver with (see step 1). |
+| `OMP_NUM_THREADS` | Number of OpenMP threads of the solver, if you built it with threads. |
+| `HORSES3D_MESHES_DIR` | A local clone of horses3d-meshes, whose mesh generator `run.py` then uses instead of downloading it. |
+| `GMSH_PYTHON` | The Python interpreter, with gmsh, that runs the mesh generator, if it isn't the one that runs `run.py`. |
 
 ### 1. Build the solver
 
@@ -96,11 +107,25 @@ Keep the default build without MPI (`COMM=SEQUENTIAL`). `run.py` starts the solv
 single process, and the problem file sums the error only over the elements of its own
 process, so the suite doesn't support MPI runs.
 
-If you build with non-default options, pass the same options to `run.py`. It compiles the
-problem file with the settings it finds in the environment (`COMPILER`, `MODE`,
-`ENABLE_THREADS` and so on) and in `Solver/make.inc`. Make doesn't track compiler
-options, so run `make clean` before you build with other options. For example, for a
-debug build:
+`make` takes the options below. `run.py` compiles the problem file with the first six,
+which it reads from the environment and from `Solver/make.inc`. If you build the solver
+with non-default values of these six, give `run.py` the same values.
+
+| Option | Values, default first | Give it to `run.py` too |
+|---|---|---|
+| `COMPILER` | `gfortran`, `ifort` | yes |
+| `MODE` | `RELEASE`, `DEBUG`, `HPC` | yes |
+| `COMM` | `SEQUENTIAL`, `PARALLEL` (MPI, which the suite doesn't support) | yes |
+| `ENABLE_THREADS` | `YES` (OpenMP), `NO` | yes |
+| `PLATFORM` | `LINUX`, `MACOSX` (the suite needs Linux) | yes |
+| `EXTRA_FFLAGS` | extra compiler flags, none by default | yes |
+| `WITH_MKL` | `NO`, `YES` | no |
+| `WITH_METIS` | `NO`, `YES` | no |
+| `WITH_HDF5` | `NO`, `YES` | no |
+| `WITH_PETSC` | `NO`, `YES` | no |
+
+Make doesn't track compiler options, so run `make clean` before you build with other
+options. For example, for a debug build:
 
 ```bash
 make clean
@@ -351,6 +376,16 @@ gh workflow run mms.yml --ref <your-branch>                                   # 
 gh workflow run mms.yml --ref <your-branch> -f case=NS -f P="3 4" -f meshes="4 8 16"
 gh workflow run mms.yml --ref <your-branch> -f case=NS -f set="Reynolds number = 100"
 ```
+
+The workflow takes these inputs, each given as `-f NAME=VALUE`:
+
+| Input | Values | Default |
+|---|---|---|
+| `case` | `all`, `NS`, `Euler`, `NSSA`, `iNS`, `MU` or `CAA` | `all` |
+| `P` | polynomial orders, such as `"3 4"` | the orders of each case in `sweeps.json` |
+| `meshes` | elements per side, such as `"4 8 16"` | the meshes of each case in `sweeps.json` |
+| `set` | control-file changes for every selected case, as with `--set` | none |
+| `check` | `true` or `false`: compare the errors with the references | `true` |
 
 ### 7. Read the results
 
