@@ -1713,21 +1713,30 @@ module TessellationTypes
 
    end function STL_ComputeVectorIntegral
 
-   function STL_ComputeMomentIntegral(this, CofR) result(Moment)
+   function STL_ComputeMomentIntegral(this, CofR, useFSIPointForce) result(Moment)
       implicit none
-      class(STLfile), intent(inout) :: this
-      real(kind=RP), intent(in)     :: CofR(NDIM)
+      class(STLfile),    intent(inout) :: this
+      real(kind=RP),     intent(in)    :: CofR(NDIM)
+      logical, optional, intent(in)    :: useFSIPointForce
       real(kind=RP)                 :: Moment(NDIM)
       real(kind=RP) :: VectorVar(NDIM, NumOfIntegrationVertices)
       real(kind=RP) :: r(3), F(3)
       integer :: i, j
+      logical :: FSIForce
+
+      FSIForce = .false.
+      if( present(useFSIPointForce) ) FSIForce = useFSIPointForce
    
       Moment = 0.0_RP
    
       do i = 1, this % NumOfObjs
          associate( obj => this% ObjectsList(i) )
             do j = 1, NumOfIntegrationVertices
-               VectorVar(:,j) = obj% IntegrationVertices(j)% VectorValue
+               if( FSIForce ) then
+                  VectorVar(:,j) = obj% IntegrationVertices(j)% FSIPointForce
+               else
+                  VectorVar(:,j) = obj% IntegrationVertices(j)% VectorValue
+               end if
             end do
             Moment = Moment + TriangleMomentIntegral(obj, VectorVar, CofR)
          end associate
@@ -2526,7 +2535,7 @@ module TessellationTypes
    
       CofR = this% FSIPitch_CofR
    
-      Moment_nonDim = this% ComputeMomentIntegral(CofR)
+      Moment_nonDim = this% ComputeMomentIntegral(CofR, useFSIPointForce=.true.)
    
 #ifdef _HAS_MPI_
       localval = Moment_nonDim
