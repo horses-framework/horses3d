@@ -2552,6 +2552,7 @@ module TessellationTypes
       real(kind=RP) :: moment
       real(kind=RP) :: stiffnessTheta, dampingTheta, inertia
       real(kind=RP) :: expTerm, cosTerm, sinTerm
+      real(kind=RP) :: dt_dimS
    
       ! if( MPI_Process% isRoot) print *,'Running FSIStructuralMechanicsSolver: Time = ', time 
       this% FSITime = time
@@ -2569,9 +2570,12 @@ module TessellationTypes
       C1 = this% FSIPitch_thetaO - moment / stiffnessTheta
       C2 = (this% FSIPitch_omegaO - alpha * C1) / beta
    
-      expTerm = exp(alpha * dt)
-      cosTerm = cos(beta * dt)
-      sinTerm = sin(beta * dt)
+      ! The pitch equation is dimensional (moment in N m, omega in rad/s); dt is non-dimensional
+      dt_dimS = dt * this% FSILengthScale_dimM / this% FSIUinlet_dimMS
+
+      expTerm = exp(alpha * dt_dimS)
+      cosTerm = cos(beta * dt_dimS)
+      sinTerm = sin(beta * dt_dimS)
    
       thetaN = expTerm * (C1 * cosTerm + C2 * sinTerm) + moment / stiffnessTheta
       omegaN = expTerm * ((C1 * alpha + C2 * beta) * cosTerm + (C2 * alpha - C1 * beta) * sinTerm)
