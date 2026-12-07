@@ -12,8 +12,8 @@ The immersed boundary method (IBM) is activated if the following block is specif
    number of objects              = 5
    number of interpolation points = 15
    band region                    = .true.
-   band region coeff              = 1.5
-   distance                       = .true.
+   band region coefficient        = 1.5
+   compute distance               = .true.
    clip axis                      = 3
    aab                            = .true.
    plot obb                       = .false.
@@ -35,13 +35,13 @@ Keywords are matched exactly (case and spaces are ignored), so a misspelt or abb
 | implicit                       | *LOGICAL*: The source term is treated implicitly in the explicit Runge-Kutta schemes.                                                                                                                        | .FALSE.       |
 | number of objects              | *INTEGER*: Maximum number of objects (STL triangles) inside a leaf of the KD-tree.                                                                                                                           | 5             |
 | number of interpolation points | *INTEGER*: Number of band-region points used to interpolate the flow variables at a point of the surface. Needed for the forces and the wall function.                                                        | 15            |
-| intepolation                   | *CHARACTER*: Interpolation used for the surface values: `idw` (inverse distance weighting) or `exp` (exponential). Note the spelling of the keyword (without the second "r").                                  | idw           |
+| interpolation                  | *CHARACTER*: Interpolation used for the surface values: `idw` (inverse distance weighting) or `exp` (exponential).                                                                                             | idw           |
 | band region                    | *LOGICAL*: Compute the band region, the fluid points around the body used to interpolate surface values. Required by IBM surface monitors and by FSI bodies.                                                  | .FALSE.       |
-| band region coeff              | *REAL*: A box \(n\) times the (oriented or axis-aligned) bounding box of the STL is created, where \(n\) is this coefficient: the points inside it belong to the band region.                                  | 2.0           |
-| distance                       | *LOGICAL*: Compute the distance from the band-region points to the STL. It is an expensive operation; turn it off if not needed.                                                                             | .FALSE.       |
+| band region coefficient        | *REAL*: A box \(n\) times the (oriented or axis-aligned) bounding box of the STL is created, where \(n\) is this coefficient: the points inside it belong to the band region.                                  | 2.0           |
+| compute distance               | *LOGICAL*: Compute the distance from the band-region points to the STL. It is an expensive operation; turn it off if not needed.                                                                             | .FALSE.       |
 | clip axis                      | *INTEGER*: Axis along which the STL is clipped, so that surface integrals only use the part of the STL inside the mesh (useful in 2D cases). 1 is the x-axis, 2 the y-axis, 3 the z-axis; 0 disables clipping. | 0             |
 | aab                            | *LOGICAL*: Use an axis-aligned box instead of the oriented bounding box. Recommended when `clip axis` is not 0.                                                                                               | .FALSE.       |
-| high order                     | *LOGICAL*: Use the high-order IBM, which imposes the boundary state through a stencil along the surface normal. Sets `distance = .true.`.                                                                    | .FALSE.       |
+| high order                     | *LOGICAL*: Use the high-order IBM, which imposes the boundary state through a stencil along the surface normal. Sets `compute distance = .true.`.                                                                    | .FALSE.       |
 | 2d axis                        | *INTEGER*: For 2D cases, the axis normal to the plane of the flow (1, 2 or 3), used to compute the element size in the IBM source term.                                                                      | none          |
 | nx, ny, nz                     | *INTEGER*: Polynomial order in x, y and z imposed on the elements inside the band-region box of the STLs. 0 keeps the order of the mesh.                                                                     | 0             |
 | target y plus                  | *REAL*: Target \(y^{+}\) for the wall function (see below).                                                                                                                                                   | 50.0          |
@@ -49,7 +49,7 @@ Keywords are matched exactly (case and spaces are ignored), so a misspelt or abb
 | plot kdtree                    | *LOGICAL*: Plot the KD-tree.                                                                                                                                                                                  | .FALSE.       |
 | plot band points               | *LOGICAL*: Plot the band-region points.                                                                                                                                                                       | .FALSE.       |
 
-The IBM uses a wall function (NS solver, not with `high order`) when the keyword `wall function` is present in the control file, outside the IBM block. It turns on `band region` and `distance`.
+The IBM uses a wall function (NS solver, not with `high order`) when the keyword `wall function` is present in the control file, outside the IBM block. It turns on `band region` and `compute distance`.
 
 ## STL files
 
