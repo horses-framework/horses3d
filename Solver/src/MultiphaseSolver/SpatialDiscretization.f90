@@ -969,6 +969,8 @@ module SpatialDiscretization
 
                         do k = 0, mesh % elements(eID) % Nxyz(3)   ; do j = 0, mesh % elements(eID) % Nxyz(2) ; do i = 0, mesh % elements(eID) % Nxyz(1)
                            if( mesh % elements(eID) % isInsideBody(i,j,k) ) then
+                              ! points of moving STLs get no source, and Source is private and would hold a stale value
+                              Source = 0.0_RP
                               ! only without moving for now in MULTIPHASE
                               if( .not. mesh% IBM% stl(mesh % elements(eID) % STL(i,j,k))% move ) then 
                                  call mesh% IBM% SourceTerm( eID = eID, Q = mesh % elements(eID) % storage % Q(:,i,j,k), Source = Source, wallfunction = .false. )
