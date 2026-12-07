@@ -167,7 +167,7 @@ module ProblemFileFunctions
 !//////////////////////////////////////////////////////////////////////// 
 ! 
 #ifdef FLOW
-      subroutine UserDefinedIBMKinematicsNS( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
+      subroutine UserDefinedIBMKinematicsNS_f( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
          use SMConstants
          use FluidData
          use PhysicsStorage
@@ -177,7 +177,7 @@ module ProblemFileFunctions
          real(kind=RP),           intent(in)    :: cL, cD 
          type(RefValues_t),       intent(in)    :: refValues_
          logical,                 intent(in)    :: GetVelocity, UpdatePosition
-      end subroutine UserDefinedIBMKinematicsNS
+      end subroutine UserDefinedIBMKinematicsNS_f
 #endif
 !
 !//////////////////////////////////////////////////////////////////////// 
