@@ -1404,6 +1404,7 @@ module TessellationTypes
 
       ! check if stl is BF correctd
 
+      rewind(fid)
       inside = .false.
       do 
          read(fid, '(A)', iostat=io) currentLine
