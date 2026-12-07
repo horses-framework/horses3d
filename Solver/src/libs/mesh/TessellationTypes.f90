@@ -1103,7 +1103,7 @@ module TessellationTypes
       !-local-arguments-------------------------------------------------
       integer                    :: fid, i, bctype, io, GetZoneType
       logical                    :: inside, logval
-      character(len=LINE_LENGTH) :: currentLine, loweredBname
+      character(len=LINE_LENGTH) :: currentLine, loweredLine, loweredBname
       character(len=LINE_LENGTH) :: keyword, keyval
       type(FTValueDIctionary)    :: bcdict
       character(LINE_LENGTH)     :: ext, stlname, stlNoPath
@@ -1136,17 +1136,19 @@ module TessellationTypes
          if( io .ne. 0 ) exit
 
          call PreprocessInputLine(currentLine)
-         ! call toLower(currentLine)
+!        Values (e.g. file paths) keep their case; sentinels and names are compared lowercased
+         loweredLine = currentLine
+         call toLower(loweredLine)
 
-         if ( index(trim(currentLine),"#define stlboundary") .ne. 0 ) then
-            inside = CheckIfStlNameIsContained(trim(currentLine), trim(loweredbname)) 
+         if ( index(trim(loweredLine),"#define stlboundary") .ne. 0 ) then
+            inside = CheckIfStlNameIsContained(trim(loweredLine), trim(loweredbname)) 
          end if
 
 !
 !           Get all keywords inside the zone
 !           --------------------------------
          if ( inside ) then
-            if ( trim(currentLine) .eq. "#end" ) exit
+            if ( trim(loweredLine) .eq. "#end" ) exit
 
             keyword  = ADJUSTL(GetKeyword(currentLine))
             keyval   = ADJUSTL(GetValueAsString(currentLine))
