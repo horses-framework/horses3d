@@ -2015,7 +2015,7 @@ module TessellationTypes
             error stop
          end if
          this%FSIModeX_dimM(i,:)    = buffer(1:this% FSIModeDIM)  ! X
-         this%FSIModePhi(i,:)  = buffer(this% FSIModeDIM+1:this%FSINumOfMode + 1)  !Phi
+         this%FSIModePhi(i,:)  = buffer(this% FSIModeDIM+1:this% FSIModeDIM+this%FSINumOfMode)  !Phi
       end do
       deallocate(buffer)
       close(funit)
