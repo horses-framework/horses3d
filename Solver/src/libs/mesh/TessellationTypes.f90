@@ -2447,6 +2447,7 @@ module TessellationTypes
       if (.not. header_written) then
          open(newunit=unit, file=filename, status='replace', action='write')
          call this % FSIWriteOutputHeader(unit, 'Generalized Displacement (m)')
+         close(unit)
       end if
       open(newunit=unit, file=filename, status='old', position='append', action='write')
       write(unit, '(I10,2X,ES24.16)', advance = "no") iter, time
@@ -2462,6 +2463,7 @@ module TessellationTypes
       if (.not. header_written) then
          open(newunit=unit, file=filename, status='replace', action='write')
          call this % FSIWriteOutputHeader(unit, 'Generalized Velocity (m/s)')
+         close(unit)
       end if
       open(newunit=unit, file=filename, status='old', position='append', action='write')
       write(unit, '(I10,2X,ES24.16)', advance = "no") iter, time
@@ -2478,6 +2480,7 @@ module TessellationTypes
       if (.not. header_written) then
          open(newunit=unit, file=filename, status='replace', action='write')
          call this % FSIWriteOutputHeader(unit, 'Generalized Force (N)')
+         close(unit)
       end if
       open(newunit=unit, file=filename, status='old', position='append', action='write')
       write(unit, '(I10,2X,ES24.16)', advance = "no") iter, time
@@ -2681,6 +2684,7 @@ module TessellationTypes
       if (.not. header_written) then
          open(newunit=unit, file=filename, status='replace', action='write')
          call this% FSIPitchWriteOutputHeader(unit, 'Pitch motion: theta (rad), omega (rad/s), moment (N*m)')
+         close(unit)
       end if
       
       open(newunit=unit, file=filename, status='old', position='append', action='write')
