@@ -131,7 +131,7 @@ module EllipticBR1
 	  	 if (present(Level)) then
 			 locLevel=Level
 !$omp do schedule(runtime) private(eID)
-			 do iEl = 1 , mesh % MLRK % MLIter(locLevel,8) 
+			 do iEl = 1 , mesh % MLRK % MLIter(locLevel,ML_EIDN) 
 				eID = mesh % MLRK % MLIter_eIDN(iEl)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = element_mask(eID)
@@ -169,6 +169,7 @@ module EllipticBR1
       subroutine BR1_LiftGradients(self, nEqn, nGradEqn, mesh, time, GetGradients, element_mask, Level)
 !
          use HexMeshClass
+         use RotaryFaceRotations
          use PhysicsStorage
          use Physics
          use SlidingMPIMortars
@@ -186,7 +187,7 @@ module EllipticBR1
 !        ---------------
 !
          integer                :: i, j, k, m
-         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel, locLevelm1
+         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel
          logical                :: compute_element
          logical, allocatable   :: face_mask(:)
 
@@ -206,15 +207,14 @@ module EllipticBR1
 		
 		 if (present(Level)) then
             locLevel = Level
-			locLevelm1 = max(locLevel-1,1)
 !
 !        *******************************************
 !        Compute Riemann solvers of non-shared faces
 !        *******************************************
 !
 !$omp do schedule(runtime) private(fID)
-			 do iFace = 1, mesh % MLRK % MLIter(locLevelm1,3)
-				fID = mesh % MLRK % MLIter_fID_Interior(iFace)
+			 do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FIDN_INTERIOR)
+				fID = mesh % MLRK % MLIter_fIDN_Interior(iFace)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = face_mask(fID)
 				
@@ -248,8 +248,8 @@ module EllipticBR1
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-			 do iFace = 1, mesh % MLRK % MLIter(locLevelm1,4)
-				fID = mesh % MLRK %  MLIter_fID_Boundary(iFace)
+			 do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FIDN_BOUNDARY)
+				fID = mesh % MLRK % MLIter_fIDN_Boundary(iFace)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = face_mask(fID)
 				
@@ -258,9 +258,11 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do 
+
+         call RotateBackRotaryFacesGradientFlux(mesh, mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR), mesh % MLRK % MLIter_fID_Interior(1:mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR)))
 !
 !$omp do schedule(runtime) private(eID)
-			 do iEl = 1, mesh % MLRK % MLIter(locLevel,9) 
+			 do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EIDN_SEQ) 
 				eID = mesh % MLRK % MLIter_eIDN_Seq(iEl)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = element_mask(eID)
@@ -307,6 +309,7 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do
+         call RotateRotaryFacesGradients(mesh, mesh % MLRK % MLIter_eIDN_Seq(1:mesh % MLRK % MLIter(locLevel,ML_EIDN_SEQ)))
 
 #ifdef _HAS_MPI_
 !$omp single
@@ -314,11 +317,12 @@ module EllipticBR1
 				call mesh % GatherMPIFacesSolution(nEqn)
 			 end if
 !$omp end single
+         call RotateRotaryMPIFacesSolution(mesh)
 
 !$omp do schedule(runtime) private(fID)
-			 do iFace = 1, mesh % MLRK % MLIter(locLevelm1,7)
-				fID = mesh % MLRK % MLIter_fID_MPI(iFace)
-				if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then
+             do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FIDN_MPI)
+                fID = mesh % MLRK % MLIter_fIDN_MPI(iFace)
+                if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then
                associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                   unStar=0.0_RP
                end associate
@@ -326,7 +330,7 @@ module EllipticBR1
                   unStar=0.0_RP
                end associate
             end if
-				if (mesh% faces(fID)%MortarType == MORTAR_BIG) then
+                if (mesh% faces(fID)%MortarType == MORTAR_BIG) then
                associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                   unStar=0.0_RP
                end associate
@@ -354,7 +358,7 @@ module EllipticBR1
 !$omp end single
 !
 !$omp do schedule(runtime) private(eID) 
-			 do iEl = 1, mesh % MLRK % MLIter(locLevel,10)
+			 do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EIDN_MPI)
 				eID = mesh % MLRK % MLIter_eIDN_MPI(iEl)
 				associate(e => mesh % elements(eID))
 	!
@@ -383,6 +387,7 @@ module EllipticBR1
 				end associate
 			 end do
 !$omp end do
+         call RotateRotaryFacesGradients(mesh, mesh % MLRK % MLIter_eIDN_MPI(1:mesh % MLRK % MLIter(locLevel,ML_EIDN_MPI)))
 #endif
          else
 !
@@ -472,6 +477,8 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do 
+
+         call RotateBackRotaryFacesGradientFlux(mesh, size(mesh % faces_interior), mesh % faces_interior)
 !
 !$omp do schedule(runtime) private(eID)
 			 do iEl = 1, size(mesh % elements_sequential)
@@ -521,6 +528,7 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do
+         call RotateRotaryFacesGradients(mesh, mesh % elements_sequential)
 
 #ifdef _HAS_MPI_
 !$omp single
@@ -528,6 +536,7 @@ module EllipticBR1
 				call mesh % GatherMPIFacesSolution(nEqn)
 			 end if
 !$omp end single
+         call RotateRotaryMPIFacesSolution(mesh)
 
 !$omp do schedule(runtime) private(fID)
          do iFace = 1, size(mesh % faces_mpi)
@@ -599,6 +608,7 @@ module EllipticBR1
 				end associate
 			 end do
 !$omp end do
+         call RotateRotaryFacesGradients(mesh, mesh % elements_mpi)
 #endif
          end if
 
@@ -606,6 +616,7 @@ module EllipticBR1
 
       subroutine BR1_LiftGradientsHO(self, nEqn, nGradEqn, mesh, time, GetGradients, element_mask, Level)
          use HexMeshClass
+         use RotaryFaceRotations
          use PhysicsStorage
          use Physics
          implicit none
@@ -666,6 +677,8 @@ module EllipticBR1
             endif
          end do
 !$omp end do 
+
+         call RotateBackRotaryFacesGradientFlux(mesh, size(mesh % HO_FacesInterior), mesh % HO_FacesInterior)
 !
 !$omp do schedule(runtime) private(eID)
          do iEl = 1, size(mesh % HO_ElementsSequential)
@@ -704,6 +717,7 @@ module EllipticBR1
             endif
          end do
 !$omp end do
+         call RotateRotaryFacesGradients(mesh, mesh % HO_ElementsSequential)
 
 #ifdef _HAS_MPI_
 !$omp single
@@ -711,6 +725,7 @@ module EllipticBR1
             call mesh % GatherMPIFacesSolution(nEqn)
          end if
 !$omp end single
+         call RotateRotaryMPIFacesSolution(mesh)
 
 !$omp do schedule(runtime) private(fID)
          do iFace = 1, size(mesh % faces_mpi)
@@ -763,6 +778,7 @@ module EllipticBR1
             end associate
          end do
 !$omp end do
+         call RotateRotaryFacesGradients(mesh, mesh % HO_ElementsMPI)
 #endif
 
       end subroutine BR1_LiftGradientsHO

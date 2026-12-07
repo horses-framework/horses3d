@@ -1,0 +1,59 @@
+!
+!  APE across a material interface with a tangential mean-flow jump.
+!  Base flow from MESH/stats.hsol (written by SETUP/write_stats_hsol.py), exact
+!  solution in SETUP/ProblemFile.f90, imposed on all non-periodic boundaries.
+!
+!  Mesh and base flow are generated before the run (as in the CI):
+!     "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 12 6 1 \
+!            --xlim -1 1 --ylim -0.5 0.5 --zlim 0 0.2 -o MESH/HeterogeneousInterface.msh
+!     "$GMSH_PYTHON" SETUP/write_stats_hsol.py MESH/HeterogeneousInterface.msh MESH/stats.hsol --order 4 --nodes gauss
+!  The interface x = 0 lies on element faces (NX even).
+!
+Flow equations        = "APE"
+mesh file name        = "MESH/HeterogeneousInterface.msh"
+Polynomial order      = 4
+Discretization nodes  = Gauss
+
+simulation type       = "time-accurate"
+time integration      = "explicit"
+dt                    = 1.0d-3
+final time            = 1.0d0
+Number of time steps  = 100000
+Output Interval       = 100
+Convergence tolerance = 1.d-10
+
+solution file name    = "RESULTS/HeterogeneousInterface.hsol"
+restart               = .false.
+restart file name     = "RESULTS/HeterogeneousInterface.hsol"
+save gradients with solution = .false.
+
+riemann solver        = "exact-heterogeneous"
+!
+!  MPI: the mesh is numbered column by column in x (y fastest), so SFC partitioning cuts
+!  at constant x, and the interface x = 0 is a partition boundary for 2 and 4 ranks
+!
+partitioning          = "SFC"
+!
+!  Base flow: media 1 (x < 0) and 2 (x > 0) from the concentration of a MU stats
+!  file. With reference velocity 1, c_i = sqrt(fluid i sound speed square).
+!
+base solver           = "mu"
+qBase                 = "file"
+qBase file name       = "MESH/stats.hsol"
+reference velocity (m/s)         = 1.0
+fluid 1 sound speed square (m/s) = 1.0
+fluid 2 sound speed square (m/s) = 4.0
+
+#define boundary left__right__top__bottom
+   type = User-defined
+#end
+
+#define boundary front
+   type = periodic
+   coupled boundary = back
+#end
+
+#define boundary back
+   type = periodic
+   coupled boundary = front
+#end

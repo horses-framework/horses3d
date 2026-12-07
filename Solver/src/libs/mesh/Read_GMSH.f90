@@ -2325,6 +2325,7 @@ MODULE Read_GMSH
             if (trim(tmps) .ne. '$Elements') error stop "READ_GMSH :: Wrong input file - no elements found."
 
             read(fUnit,*) numberOfElements
+            element_type = 0   ! not known yet: Construct allocates room for the largest element (216 nodes)
             call msh_elements % Construct(element_type,numberOfElements)
             allocate(msh_entity_vec(255)) ! arbitrary number
             allocate(el_types(numberOfElements)) ! arbitrary number
@@ -2858,6 +2859,7 @@ MODULE Read_GMSH
             if (trim(tmps) .ne. '$Elements') error stop "READ_GMSH :: Wrong input file - no elements found."
 
             read(fUnit,*) numberOfElements
+            element_type = 0   ! not known yet: Construct allocates room for the largest element (216 nodes)
             call msh_elements % Construct(element_type,numberOfElements)
             allocate(msh_entity_vec(255)) ! arbitrary number
             allocate(el_types(numberOfElements)) ! arbitrary number
@@ -3476,6 +3478,7 @@ MODULE Read_GMSH
             if (trim(tmps) .ne. '$Elements') error stop "READ_GMSH :: Wrong input file - no elements found."
 
             read(fUnit,*) numberOfElements
+            element_type = 0   ! not known yet: Construct allocates room for the largest element (216 nodes)
             call msh_elements % Construct(element_type,numberOfElements)
             allocate(msh_entity_vec(255)) ! arbitrary number
             allocate(el_types(numberOfElements)) ! arbitrary number
