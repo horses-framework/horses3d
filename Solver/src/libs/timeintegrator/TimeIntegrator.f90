@@ -1341,7 +1341,7 @@ select case (next_time_will)
                self % SlidingMeshSave % performAutosave = .TRUE.
 
                self % SlidingMeshSave % nextAutosaveTime = self % SlidingMeshSave % nextAutosaveTime + self % SlidingMeshSave % time_interval
-               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % lambsave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
+               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
             end if
 
    case (DONT_KNOW)
