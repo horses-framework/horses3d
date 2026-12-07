@@ -90,6 +90,7 @@ module SurfaceMonitorClass
          integer                          :: fID
          integer                          :: zoneID
          real(kind=RP)                    :: directionValue(NDIM)
+         real(kind=RP), allocatable       :: CofRValue(:)
          logical, allocatable             :: gaugePressure
 !
 !        Get monitor ID
@@ -304,11 +305,15 @@ module SurfaceMonitorClass
                   print*, "    ... Using [0,0,0] as default."
                   self % CofR = [0._RP, 0._RP, 0._RP]
                else
-                  self % CofR = getRealArrayFromString(CofRName)
-                  if ( size(self % CofR) .ne. 3 ) then
+                  CofRValue = getRealArrayFromString(CofRName)
+                  if ( .not. allocated(CofRValue) ) then
+                     print*, "Incorrect CofR specification for monitor ", self % ID, "."
+                     error stop "error stopped"
+                  else if ( size(CofRValue) .ne. 3 ) then
                      print*, "Incorrect CofR specification for monitor ", self % ID, "."
                      error stop "error stopped"
                   end if
+                  self % CofR = CofRValue
                end if
                
                self % dynamicPressure = 0.5_RP * refValues % rho * refValues % V * refValues % V * self % referenceSurface * Lref
