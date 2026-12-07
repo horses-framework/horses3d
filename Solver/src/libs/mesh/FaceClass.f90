@@ -64,9 +64,9 @@
 
 
       type Face
-      integer, allocatable            :: Mortar(:)                !fID of the slave mortar 
+      integer, allocatable            :: Mortar(:)                !fID of the slave mortar
       integer                         :: MortarType               !0 = h-conforming or p-mortar, 1 = big hp-master mortar, 2 = small hp-slave, 3 = sliding h-mortar (the face is connected to a mesh % mortar_faces)
-      integer                         :: slidingDir = 2 
+      integer                         :: slidingDir = 2
       integer                         :: Mortarpos                !Mortar index (only for slave faces, from 1 to 2 or 4; 0 if not slave mortar face)
       logical                         :: flat
       integer                         :: ID                       ! face ID
@@ -80,17 +80,17 @@
       integer                         :: Nf(2)                    ! Face polynomial order
       integer                         :: nodeIDs(4)               ! Face nodes ID
       integer                         :: elementIDs(2)            ! Convention is: 1 = Left, 2 = Right
-      integer                         :: elementSide(2)     
-      integer                         :: projectionType(2)  
+      integer                         :: elementSide(2)
+      integer                         :: projectionType(2)
       CHARACTER(LEN=BC_STRING_LENGTH) :: boundaryName
+      real(kind=RP)                   :: rotaryAngle = 0.0_RP  ! Periodic revolution: angle (rad) rotating side 1 onto side 2 (0: not rotary)
       type(MappedGeometryFace)        :: geom
       type(FaceStorage_t)             :: storage(2)
       integer                         :: n_mpi_mortar
-      real(kind=RP)                   :: offset(2)                   
+      real(kind=RP)                   :: offset(2)
       real(kind=RP)                   :: s(2)
       real(kind=RP), allocatable      :: MIntSliding(:,:,:)   ! sliding: face -> mortar, one per side
       real(kind=RP), allocatable      :: MoutSliding(:,:,:)   ! sliding: mortar -> face, one per side
-
          contains
             procedure   :: Construct                     => ConstructFace
             procedure   :: Destruct                      => DestructFace
@@ -2178,6 +2178,7 @@
       to % elementSide = from % elementSide
       to % projectionType = from % projectionType
       to % boundaryName = from % boundaryName
+      to % rotaryAngle = from % rotaryAngle
       to % geom = from % geom
       to % storage = from % storage
       to % MortarType = from % MortarType

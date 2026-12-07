@@ -39,6 +39,8 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Euler/UniformFlow \
             ./Euler/JFNK \
             ./Euler/TaylorGreenKEPEC \
+            ./Euler/MLRK_FourLevels \
+            ./Euler/MLRK_PartitionLevels \
             ./Euler/Cylinder_ErrorEstimation_pAdaptationRL \
             ./Euler/DensityPulse_hMortars \
             ./NavierStokes/Convergence \
@@ -46,6 +48,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/Convergence_entropy \
             ./NavierStokes/Cylinder \
 			./NavierStokes/Cylinder_MLRK \
+            ./NavierStokes/MLRK_SpongeParticles \
             ./NavierStokes/CylinderFAS \
             ./NavierStokes/CylinderAnisFAS \
             ./NavierStokes/CylinderBR2 \
@@ -88,6 +91,8 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/LambVector \
             ./NavierStokes/hMortars_MMS \
             ./NavierStokes/IBM-MORTARS \
+            ./NavierStokes/LambVectorCube \
+            ./NavierStokes/RotaryPeriodic \
             ./IncompressibleNS/Convergence \
             ./IncompressibleNS/Kovasznay \
             ./IncompressibleNS/TaylorGreen \
@@ -105,6 +110,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Multiphase/RisingBubbleVreman \
             ./Multiphase/Snell \
             ./Multiphase/MixedRK \
+            ./Multiphase/MLRK_InterfaceCFL \
             ./Multiphase/Pipe \
             ./Multiphase/Monopole_pAdaptationRL \
             ./Multiphase/ActuatorLineInterpolation \
@@ -118,7 +124,9 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Particles/ParticleBoundaryCond \
             ./Acoustic/ManufacturedSolution \
             ./Acoustic/LambVectorTimeInterpolation \
-            ./Acoustic/LambVectorCube "
+            ./Acoustic/LambVectorCube \
+            ./Acoustic/HeterogeneousInterface \
+            ./Acoustic/PlaneWave "
 
 ##################################################
 ## 	GENERATE TUTORIALS			##
@@ -130,7 +138,11 @@ COMPONENTS_TEST_CASES="FacePatches \
  		       HexMesh \
 		       HexMappings \
  		       MeshConsistency \
-		       NodalStorage"
+		       NodalStorage \
+		       Sorting"
+
+# Components tests that link the multiphase solver
+COMPONENTS_MU_TEST_CASES="MultiphaseInterfacePenalty"
 			   
 ADDONS="./AddOns/horsesConverter/MappingResult \
         ./AddOns/horsesConverter/HorsesMesh2OF \
@@ -186,6 +198,13 @@ done
 for subdir in $COMPONENTS_TEST_CASES; do
 	cp -v ./test/Components/Makefile.components ./test/Components/$subdir/Makefile
 	mkdir -p ./test/Components/$subdir/MESH
+	sed -i -e "s#@HORSES_HOME_DIR#$PWD#g" ./test/Components/$subdir/Makefile
+	sed -i -e "s#@PROG_NAME#$subdir#g" ./test/Components/$subdir/Makefile
+	rm -f ./test/Components/$subdir/Makefile-e
+done
+
+for subdir in $COMPONENTS_MU_TEST_CASES; do
+	cp -v ./test/Components/Makefile.components_mu ./test/Components/$subdir/Makefile
 	sed -i -e "s#@HORSES_HOME_DIR#$PWD#g" ./test/Components/$subdir/Makefile
 	sed -i -e "s#@PROG_NAME#$subdir#g" ./test/Components/$subdir/Makefile
 	rm -f ./test/Components/$subdir/Makefile-e

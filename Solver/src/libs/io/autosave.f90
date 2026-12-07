@@ -7,7 +7,7 @@ module AutosaveClass
    private
    public   Autosave_t, AUTOSAVE_BY_TIME, AUTOSAVE_BY_ITERATION, AUTOSAVE_UNDEFINED
    public   AutosaveSlidingMesh_t
-   public   Autosave_LambVectorConfigure
+   public   AutosaveLambVector_t
 
    integer, parameter :: AUTOSAVE_UNDEFINED    = 0
    integer, parameter :: AUTOSAVE_BY_TIME      = 1
@@ -29,6 +29,11 @@ module AutosaveClass
          contains
          procedure   :: Configure => AutosaveSlidingMesh_Configure
    end type AutosaveSlidingMesh_t
+
+   type, extends(Autosave_t)  :: AutosaveLambVector_t
+         contains
+         procedure   :: Configure => AutosaveLambVector_Configure
+   end type AutosaveLambVector_t
 
    contains
 !
@@ -172,10 +177,10 @@ module AutosaveClass
       end select
    end function Autosave_Autosave
 
-   subroutine Autosave_LambVectorConfigure(self, controlVariables, t0)
-      use mainKeywordsModule, only: saveLambVectorKey
+   subroutine AutosaveLambVector_Configure(self, controlVariables, t0)
+      use mainKeywordsModule, only: saveLambVectorKey, saveLambVectorDivergenceKey
       implicit none
-      class(Autosave_t)          :: self
+      class(AutosaveLambVector_t) :: self
       class(FTValueDictionary)   :: controlVariables
       real(kind=RP), intent(in)  :: t0
 !
@@ -189,7 +194,8 @@ module AutosaveClass
       character(len=LINE_LENGTH), parameter :: autosaveByIteration = "iteration"
       character(len=LINE_LENGTH), parameter :: autosaveByTime = "time"
 
-      if (.not. controlVariables % logicalValueForKey(saveLambVectorKey)) then
+      if (.not. (controlVariables % logicalValueForKey(saveLambVectorKey) .or. &
+                 controlVariables % logicalValueForKey(saveLambVectorDivergenceKey))) then
          self % enable = .false.
          self % mode   = AUTOSAVE_UNDEFINED
          self % iter_interval = huge(1)
@@ -260,7 +266,7 @@ module AutosaveClass
       self % nextAutosaveTime = t0 + self % time_interval
       self % performAutosave = .false.
          
-   end subroutine Autosave_LambVectorConfigure
+   end subroutine AutosaveLambVector_Configure
 
    subroutine AutosaveSlidingMesh_Configure(self, controlVariables, t0)
       use ParamfileRegions
