@@ -42,6 +42,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Euler/MLRK_FourLevels \
             ./Euler/MLRK_PartitionLevels \
             ./Euler/Cylinder_ErrorEstimation_pAdaptationRL \
+            ./Euler/DensityPulse_hMortars \
             ./NavierStokes/Convergence \
             ./NavierStokes/Convergence_energy \
             ./NavierStokes/Convergence_entropy \
@@ -88,6 +89,8 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/ABLBoundaryMapping \
             ./NavierStokes/ActuatorLineController \
             ./NavierStokes/LambVector \
+            ./NavierStokes/hMortars_MMS \
+            ./NavierStokes/IBM-MORTARS \
             ./NavierStokes/LambVectorCube \
             ./NavierStokes/RotaryPeriodic \
             ./IncompressibleNS/Convergence \

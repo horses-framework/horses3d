@@ -220,7 +220,7 @@ module SpatialDiscretization
 !        Local variables
 !        ---------------
 !
-         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, iP, STLNum, n 
+         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, iP, STLNum, n, m
          integer,       allocatable :: i_(:), j_(:), k_(:)
 !
 !        ****************
@@ -237,10 +237,24 @@ module SpatialDiscretization
 !        Compute Riemann solver of non-shared faces
 !        ******************************************
 !
-!$omp do schedule(runtime) private(fID)
+!$omp do schedule(runtime) private(fID, m)
          do iFace = 1, size(mesh % faces_interior)
             fID = mesh % faces_interior(iFace)
-            call computeElementInterfaceFlux(mesh % faces(fID))
+            if (mesh % faces(fID) % MortarType == MORTAR_BIG) then
+               associate(fstar=>mesh% faces(fID)%storage(1)%fStar)
+                  fstar=0.0_RP
+               end associate
+               associate(fstar=>mesh% faces(fID)%storage(2)%fStar)
+                  fstar=0.0_RP
+               end associate
+               do m=1,4
+                  if (mesh % faces(fID)%Mortar(m) .ne. 0) then
+                     call computeElementInterfaceFlux(masterFace1=mesh % faces(fID), f=mesh % faces(mesh % faces(fID)%Mortar(m)))
+                  end if
+               end do
+            elseif (mesh % faces(fID) % MortarType == MORTAR_NONE) then
+               call computeElementInterfaceFlux(f=mesh % faces(fID))
+            end if
          end do
 !$omp end do nowait
 
@@ -282,12 +296,34 @@ module SpatialDiscretization
 !           Compute Riemann solver of shared faces
 !           **************************************
 !
-!$omp do schedule(runtime) private(fID)
+!$omp do schedule(runtime) private(fID, m)
             do iFace = 1, size(mesh % faces_mpi)
                fID = mesh % faces_mpi(iFace)
+               if (mesh% faces(fID)%MortarType == MORTAR_BIG) then
+                  associate(fstar=>mesh% faces(fID)%storage(1)%fStar)
+                     fstar=0.0_RP
+                  end associate
+                  do m=1,4
+                     if (mesh % faces(fID)%Mortar(m) .ne. 0) then
+                        call computeElementInterfaceFlux(masterFace1=mesh % faces(fID), f=mesh % faces(mesh % faces(fID)%Mortar(m)))
+                     end if
+                  end do
+               end if
                call computeMPIFaceFlux(mesh % faces(fID))
             end do
 !$omp end do
+
+!$omp single
+            if ( mesh % nonconforming ) then
+               call mesh % UpdateMPIFacesMortarflux(NCONS)
+            end if
+!$omp end single
+
+!$omp single
+            if ( mesh % nonconforming ) then
+               call mesh % GatherMPIFacesMortarFlux(NCONS)
+            end if
+!$omp end single
 !
 !           ***********************************************************
 !           Surface integrals and scaling of elements with shared faces
@@ -543,11 +579,13 @@ module SpatialDiscretization
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////
 !
-      subroutine computeElementInterfaceFlux(f)
+      subroutine computeElementInterfaceFlux(f, masterFace1)
          use FaceClass
          use RiemannSolvers_CAA
          implicit none
          type(Face)   , intent(inout) :: f
+         type(Face), optional, intent(inout) :: masterFace1
+         
          integer       :: i, j
          real(kind=RP) :: inv_fluxL(1:NCONS,0:f % Nf(1),0:f % Nf(2))
          real(kind=RP) :: inv_fluxR(1:NCONS,0:f % Nf(1),0:f % Nf(2))
@@ -591,8 +629,15 @@ module SpatialDiscretization
 !        for conservative solvers). The sign of side 2 is set by the face.
 !        ---------------------------------------------------------------
 !
-         call f % ProjectFluxToElements(NCONS, fluxL, (/1, HMESH_NONE/))
-         call f % ProjectFluxToElements(NCONS, fluxR, (/2, HMESH_NONE/))
+         if (f % MortarType == MORTAR_NONE) then
+            call f % ProjectFluxToElements(NCONS, fluxL, (/1, HMESH_NONE/))
+            call f % ProjectFluxToElements(NCONS, fluxR, (/2, HMESH_NONE/))
+         end if
+         if (f % MortarType == MORTAR_SMALL4 .and. present(masterFace1)) then
+            call masterFace1 % ProjectMortarFluxToElements(nEqn=NCONS, whichElements=(/1,0/), &
+               slaveFace=f, MortarFlux=fluxL)
+            call f % ProjectFluxToElements(NCONS, fluxR, (/0,2/))
+         end if
 
       end subroutine computeElementInterfaceFlux
 
@@ -655,6 +700,9 @@ module SpatialDiscretization
 !        ---------------------------
 !
          call f % ProjectFluxToElements(NCONS, flux, (/thisSide, HMESH_NONE/))
+         if (f % MortarType == MORTAR_SMALL4) then
+            call f % Interpolatesmall2big(NCONS, flux)
+         end if
 
       end subroutine ComputeMPIFaceFlux
 
