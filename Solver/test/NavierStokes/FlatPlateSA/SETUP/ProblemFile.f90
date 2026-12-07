@@ -166,6 +166,22 @@ module ProblemFileFunctions
 !
 !//////////////////////////////////////////////////////////////////////// 
 ! 
+#ifdef FLOW
+      subroutine UserDefinedIBMKinematicsNS_f( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
+         use SMConstants
+         use FluidData
+         use PhysicsStorage
+         IMPLICIT NONE
+         real(kind=RP),           intent(inout) :: x(NDIM), V(NDIM)
+         real(kind=RP),           intent(in)    :: t, dt
+         real(kind=RP),           intent(in)    :: cL, cD 
+         type(RefValues_t),       intent(in)    :: refValues_
+         logical,                 intent(in)    :: GetVelocity, UpdatePosition
+      end subroutine UserDefinedIBMKinematicsNS_f
+#endif
+!
+!//////////////////////////////////////////////////////////////////////// 
+! 
       SUBROUTINE UserDefinedFinalize_f(mesh, time, iter, maxResidual &
 #ifdef FLOW
                                                  , thermodynamics_ &
@@ -442,6 +458,22 @@ end module ProblemFileFunctions
 !           S(:) = x(1) + x(2) + x(3) + time
    
          end subroutine UserDefinedSourceTermNS
+#endif
+!
+!//////////////////////////////////////////////////////////////////////// 
+! 
+#ifdef FLOW
+      subroutine UserDefinedIBMKinematicsNS( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
+         use SMConstants
+         use FluidData
+         use PhysicsStorage
+         IMPLICIT NONE
+         real(kind=RP),           intent(inout) :: x(NDIM), V(NDIM)
+         real(kind=RP),           intent(in)    :: t, dt
+         real(kind=RP),           intent(in)    :: cL, cD 
+         type(RefValues_t),       intent(in)    :: refValues_
+         logical,                 intent(in)    :: GetVelocity, UpdatePosition
+      end subroutine UserDefinedIBMKinematicsNS
 #endif
 !
 !//////////////////////////////////////////////////////////////////////// 

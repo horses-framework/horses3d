@@ -25,6 +25,7 @@ module SurfaceMonitorClass
       logical                         :: isDimensionless, IBM = .false.
       integer                         :: ID
       real(kind=RP)                   :: direction(NDIM)
+      real(kind=RP)                   :: CofR(NDIM)
       integer                         :: marker
       real(kind=RP), allocatable      :: referenceSurface
       real(kind=RP), allocatable      :: values(:)
@@ -66,6 +67,7 @@ module SurfaceMonitorClass
 !        *****************************************************************************
 !  
          use ParamfileRegions
+         use OrientedBoundingBox
          implicit none
          class(SurfaceMonitor_t) :: self
          class(HexMesh)          :: mesh
@@ -81,6 +83,7 @@ module SurfaceMonitorClass
          character(len=STR_LEN_MONITORS)  :: fileName
          character(len=STR_LEN_MONITORS)  :: paramFile
          character(len=STR_LEN_MONITORS)  :: directionName
+         character(len=STR_LEN_MONITORS)  :: CofRName
          integer, allocatable             :: marker
          character(len=STR_LEN_MONITORS)  :: markerName
          integer                          :: pos, i, STLNum
@@ -104,6 +107,7 @@ module SurfaceMonitorClass
          call readValueInRegion ( trim ( paramFile )  , "reference surface" , self % referenceSurface , in_label , "# end" ) 
          call readValueInRegion ( trim ( paramFile )  , "direction"         , directionName        , in_label , "# end" ) 
          call readValueInRegion ( trim ( paramFile )  , "gauge pressure"    , gaugePressure        , in_label , "# end" ) 
+         call readValueInRegion ( trim ( paramFile )  , "cofr"              , CofRName                , in_label , "# end" )
 !
 !        Gauge pressure
 !        --------------
@@ -129,23 +133,15 @@ module SurfaceMonitorClass
          self % marker = -1
          if( mesh% IBM% active ) then                
             do STLNum = 1, mesh% IBM% NumOfSTL
-               if( mesh% IBM% Integral(STLNum)% compute ) cycle
                if( trim(mesh% IBM% STLfilename(STLNum)) .eq. trim(markerName) ) then
                  if( .not. mesh% IBM% ComputeBandRegion ) then
                      write(*,'(A)') "Warning: for surface monitors with IBM, 'band region' must be set '.true.'"
                      error stop
                   end if
-                  self% marker = STLNum    
-                  self% IBM    = .true.
-                  mesh% IBM% Integral(STLNum)% compute = .true.
-                  mesh% IBM% Integral(STLNum)% ListComputed = .false.
-                  if( MPI_Process% isRoot ) then 
-                     call mesh% IBM% stlSurfaceIntegrals(STLNum)% ReadTessellation( mesh% IBM% STLfilename(STLNum) )
-                     if( mesh% IBM% ClipAxis .ne. 0 ) call mesh% IBM% stlSurfaceIntegrals(STLNum)% Clip( mesh% IBM% minCOORDS, mesh% IBM% maxCOORDS, mesh% IBM% ClipAxis, .false. )
-                     call mesh% IBM% stlSurfaceIntegrals(STLNum)% SetIntegrationPoints()
-                     call mesh% IBM% stlSurfaceIntegrals(STLNum)% SetIntegration( mesh% IBM% NumOfInterPoints )                        
-                  end if
-                  call mesh% IBM% SetIntegration( STLNum )                  
+                  self% marker = STLNum                
+                  self% IBM                                 = .true.
+                  mesh% IBM% Integral(STLNum)% compute      = .true.
+                  mesh% IBM% Integral(STLNum)% ListComputed = .false.         
                   exit
                end if
             end do
@@ -282,6 +278,41 @@ module SurfaceMonitorClass
 
                self % dynamicPressure = 0.5_RP * refValues % rho * refValues % V * refValues % V * self % referenceSurface
 
+            case ("moment")
+               self % isDimensionless = .true.
+            
+               if ( .not. allocated ( self % referenceSurface ) ) then
+                  print*, "Reference surface not specified for moment surface monitor ", self % ID , "."
+                  error stop "error stopped"
+               end if
+            
+               if ( len_trim(directionName) .eq. 0 ) then
+                  print*, "Direction not specified for moment in surface monitor ", self % ID , "."
+                  print*, "    ... Using [0,0,1] as default."
+                  self % direction = [0._RP, 0._RP, 1._RP]
+               else
+                  directionValue = getRealArrayFromString(directionName)
+                  if ( size(directionValue) .ne. 3 ) then
+                     print*, "Incorrect direction for monitor ", self % ID, "."
+                  else
+                     self % direction = directionValue
+                  end if
+               end if
+            
+               if ( len_trim(CofRName) .eq. 0 ) then
+                  print*, "CofR not specified for moment surface monitor ", self % ID , "."
+                  print*, "    ... Using [0,0,0] as default."
+                  self % CofR = [0._RP, 0._RP, 0._RP]
+               else
+                  self % CofR = getRealArrayFromString(CofRName)
+                  if ( size(self % CofR) .ne. 3 ) then
+                     print*, "Incorrect CofR specification for monitor ", self % ID, "."
+                     error stop "error stopped"
+                  end if
+               end if
+               
+               self % dynamicPressure = 0.5_RP * refValues % rho * refValues % V * refValues % V * self % referenceSurface * Lref
+
             case ("pressure-average")
                self % isDimensionless = .false.
 
@@ -299,6 +330,7 @@ module SurfaceMonitorClass
                   print*, "   * force"
                   print*, "   * lift"
                   print*, "   * drag"
+                  print*, "   * moment"
                   print*, "   * pressure-average"
                   error stop "error stopped."
 
@@ -360,21 +392,34 @@ module SurfaceMonitorClass
 !        -------------------------------------------------------------
          pGauge = self % pGauge
          
+
+         if( self% IBM ) then 
+            STLNum = self% marker
+            ! if( mesh % IBM% stl(STLNum)% move ) then 
+            if( mesh % IBM % stl(STLNum) % move .or. &
+                mesh % IBM % stl(STLNum) % FSIPitchmove ) then
+                  
+               call mesh % IBM% DestroyBandRegion( STLNum )
+#ifdef FLOW 
+               call mesh % IBM% constructBandRegion( mesh % elements, mesh % NDOF, STLNum, NCONS )
+#endif
+            end if 
+         end if
          select case ( trim ( self % variable ) )
 
          case ("mass-flow")
             if( self% IBM ) then
                STLNum = self% marker
-               call ScalarDataReconstruction( mesh% IBM, mesh% elements, STLNum, MASS_FLOW, iter, autosave, dt )
-               self % values(bufferPosition) = mesh% IBM% stlSurfaceIntegrals(STLNum)% ComputeScalarIntegral()
+               call ScalarDataReconstruction( mesh% IBM, mesh% elements, STLNum, MASS_FLOW, iter, autosave )
+               self % values(bufferPosition) = IBMSurfaceIntegral( mesh% IBM, STLNum ) 
             else
                self % values(bufferPosition) = ScalarSurfaceIntegral(mesh, self % marker, MASS_FLOW, iter)
             end if 
          case ("flow")
             if( self% IBM ) then
                STLNum = self% marker
-               call ScalarDataReconstruction( mesh% IBM, mesh% elements, STLNum, FLOW_RATE, iter, autosave, dt ) 
-               self % values(bufferPosition) = mesh% IBM% stlSurfaceIntegrals(STLNum)% ComputeScalarIntegral()
+               call ScalarDataReconstruction( mesh% IBM, mesh% elements, STLNum, FLOW_RATE, iter, autosave ) 
+               self % values(bufferPosition) = IBMSurfaceIntegral( mesh% IBM, STLNum )
             else
                self % values(bufferPosition) = ScalarSurfaceIntegral(mesh, self % marker, FLOW_RATE, iter)
             end if 
@@ -382,8 +427,8 @@ module SurfaceMonitorClass
          case ("pressure-force")
             if( self% IBM ) then 
                STLNum = self% marker
-               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, PRESSURE_FORCE, iter, autosave, dt )
-               F = mesh% IBM% stlSurfaceIntegrals(STLNum)% ComputeVectorIntegral()
+               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, PRESSURE_FORCE, iter, autosave )
+               F = IBMVectorIntegral( mesh% IBM, STLNum ) 
             else
                F = VectorSurfaceIntegral(mesh, self % marker, PRESSURE_FORCE, iter)
             end if
@@ -393,8 +438,8 @@ module SurfaceMonitorClass
          case ("viscous-force")
             if( self% IBM ) then 
                STLNum = self% marker
-               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, VISCOUS_FORCE, iter, autosave, dt )
-               F = mesh% IBM% stlSurfaceIntegrals(STLNum)% ComputeVectorIntegral()
+               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, VISCOUS_FORCE, iter, autosave )
+               F = IBMVectorIntegral( mesh% IBM, STLNum ) 
             else
                F = VectorSurfaceIntegral(mesh, self % marker, VISCOUS_FORCE, iter)
             end if
@@ -404,8 +449,8 @@ module SurfaceMonitorClass
          case ("force")
             if( self% IBM ) then 
                STLNum = self% marker
-               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave, dt )
-               F = mesh% IBM% stlSurfaceIntegrals(STLNum) % ComputeVectorIntegral()
+               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave )
+               F = IBMVectorIntegral( mesh% IBM, STLNum ) 
             else
                F = VectorSurfaceIntegral(mesh, self % marker, TOTAL_FORCE, iter)
             end if 
@@ -415,8 +460,8 @@ module SurfaceMonitorClass
          case ("lift")
             if( self% IBM ) then 
                STLNum = self% marker
-               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave, dt )
-               F = mesh% IBM% stlSurfaceIntegrals(STLNum) % ComputeVectorIntegral()
+               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave )
+               F = IBMVectorIntegral( mesh% IBM, STLNum ) 
             else
                F = VectorSurfaceIntegral(mesh, self % marker, TOTAL_FORCE, iter)
             end if 
@@ -428,16 +473,16 @@ module SurfaceMonitorClass
             if (flowIsNavierStokes) then
                if( self% IBM ) then 
                   STLNum = self% marker
-                  call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave, dt )
-                  F = mesh% IBM% stlSurfaceIntegrals(STLNum) % ComputeVectorIntegral()
+                  call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave )
+                  F = IBMVectorIntegral( mesh% IBM, STLNum ) 
                else
                   F = VectorSurfaceIntegral(mesh, self % marker, TOTAL_FORCE, iter)
                end if
             else
                if( self% IBM ) then 
                   STLNum = self% marker
-                  call VectorDataReconstruction( mesh% IBM, mesh% elements,STLNum, TOTAL_FORCE, iter, autosave, dt )
-                  F = mesh% IBM% stlSurfaceIntegrals(STLNum) % ComputeVectorIntegral()
+                  call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, PRESSURE_FORCE, iter, autosave )
+                  F = IBMVectorIntegral( mesh% IBM, STLNum ) 
                else
                   F = VectorSurfaceIntegral(mesh, self % marker, PRESSURE_FORCE, iter)
                end if 
@@ -451,16 +496,16 @@ module SurfaceMonitorClass
             if (.true.) then 
                if( self% IBM ) then 
                   STLNum = self% marker
-                  call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave, dt )
-                  F = mesh% IBM% stlSurfaceIntegrals(STLNum) % ComputeVectorIntegral()
+                  call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave )
+                  F = IBMVectorIntegral( mesh% IBM, STLNum )
                else
                   F = VectorSurfaceIntegral(mesh, self % marker, TOTAL_FORCE, iter)
                end if
             else
                if( self% IBM ) then 
                   STLNum = self% marker
-                  call VectorDataReconstruction( mesh% IBM, mesh% elements,STLNum, TOTAL_FORCE, iter, autosave, dt )
-                  F = mesh% IBM% stlSurfaceIntegrals(STLNum) % ComputeVectorIntegral()
+                  call VectorDataReconstruction( mesh% IBM, mesh% elements,STLNum, TOTAL_FORCE, iter, autosave )
+                  F = IBMVectorIntegral( mesh% IBM, STLNum )
                else
                   F = VectorSurfaceIntegral(mesh, self % marker, PRESSURE_FORCE, iter)
                end if 
@@ -468,6 +513,20 @@ module SurfaceMonitorClass
             F = 2.0_RP * POW2(Lref) * F / self % referenceSurface
             self % values(bufferPosition) = dot_product(F, self % direction)
 #endif
+
+         case ("moment")
+            if( self% IBM ) then 
+               STLNum = self% marker
+               call VectorDataReconstruction( mesh% IBM, mesh% elements, STLNum, TOTAL_FORCE, iter, autosave )
+               F = IBMMomentIntegral( mesh% IBM, STLNum, self % CofR )
+            else
+               ! wait to be completed
+               ! F = VectorSurfaceMomentIntegral(mesh, self % marker, TOTAL_FORCE, self % CofR, iter)
+               F = 0
+            end if 
+            ! Cm = M / (0.5 * ρ * V^2 * S * Lref)
+            F = 2.0_RP * POW2(Lref) * F / self % referenceSurface
+            self % values(bufferPosition) = dot_product(F, self % direction)
          case ("pressure-average")
             self % values(bufferPosition) = ScalarSurfaceIntegral(mesh, self % marker, PRESSURE_FORCE, iter) / ScalarSurfaceIntegral(mesh, self % marker, SURFACE, iter)
   

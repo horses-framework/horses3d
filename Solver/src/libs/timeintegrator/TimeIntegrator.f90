@@ -633,6 +633,7 @@
       procedure(UserDefinedPeriodicOperation_f) :: UserDefinedPeriodicOperation
 
       logical                       :: dtHasToAdapt = .FALSE. ! Flag to indicate if the time step has to be adapted
+      integer :: STLNum
 !
 !     ----------------------
 !     Read Control variables
@@ -715,7 +716,14 @@
 !     -----------------------
 !     Check initial residuals
 !     -----------------------
-!
+      if( sem% mesh% IBM% active ) then
+         sem% mesh% IBM% t = t
+         call sem% mesh% IBM% MoveBody( &
+            sem% mesh % elements, sem% mesh % faces, sem% mesh% MPIfaces, &
+            sem% mesh % NDOF, sem% mesh % child, &
+            sem% mesh% IBM% iter, sem% mesh% IBM% autosave, &
+            dt=0.0_RP)
+      end if
       if( sem% mesh% IBM% active ) call sem% mesh% IBM% SemiImplicitCorrection( sem% mesh% elements, t, dt )     
       call ComputeTimeDerivative(sem % mesh, sem % particles, t, CTD_IGNORE_MODE)
       if( sem% mesh% IBM% active ) call sem% mesh% IBM% SemiImplicitCorrection( sem% mesh% elements, t, dt )
@@ -788,7 +796,6 @@
 !     ----------------
 !
       DO k = sem  % numberOfTimeSteps, self % initial_iter + self % numTimeSteps-1
-
 !
 !        CFL-bounded time step or adaptive time step
 !        -------------------------------------------------     
@@ -811,19 +818,13 @@
 !        -----------------------------
          if( sem % mesh% IBM% active ) then
             if( sem% mesh% IBM% TimePenal ) sem % mesh% IBM% penalization = dt
+            sem % mesh% IBM% autosave = self % autosave % Autosave(k+1)
+            sem % mesh% IBM% iter     = k+1
+            call sem% mesh% IBM% MoveBody( &
+               sem% mesh % elements, sem% mesh % faces, sem% mesh% MPIfaces, &
+               sem% mesh % NDOF, sem% mesh % child, &
+               sem% mesh% IBM% iter, sem% mesh% IBM% autosave, dt)
          end if
-
-!
-!        Moving Body IMMERSED BOUNDARY
-!        -----------------------------
-         if( sem% mesh% IBM% active ) then
-            call sem% mesh% IBM% MoveBody( sem% mesh% elements,                  &
-                                           sem% mesh% no_of_elements,            &
-                                           sem% mesh% NDOF, sem% mesh% child, t, &
-                                           k+1,                                  &
-                                           self % autosave % Autosave(k+1)       )
-         end if
- 
 !
 !        User defined periodic operation
 !        -------------------------------
@@ -1031,6 +1032,8 @@
 
       sem % maxResidual       = maxval(maxResidual)
       self % time             = t
+! plot final result
+      call surfacesMesh % saveAllSolution(sem % mesh, k+1, t, controlVariables)
 
 !
 !     ---------

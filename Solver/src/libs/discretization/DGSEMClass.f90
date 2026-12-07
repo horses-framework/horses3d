@@ -110,6 +110,8 @@ Module DGSEMClass
       use SurfaceMesh, only: surfacesMesh
       use FileReadingUtilities, only: getFileExtension
       use RotationData, only: InitializeRotationFromControl, rotationParams
+      use MPI_IBMUtilities, only: fixingmpifaces
+      use BoundaryConditions, only: ConstructIBMBoundaryConditions
 
       IMPLICIT NONE
 !
@@ -132,7 +134,7 @@ Module DGSEMClass
 !     Local variables
 !     ---------------
 !
-      INTEGER                     :: i,j,k,el,bcset                     ! Counters
+      INTEGER                     :: i,j,k,el,bcset, STLNum             ! Counters
       INTEGER, POINTER            :: Nx(:), Ny(:), Nz(:)                ! Orders of every element in mesh (used as pointer to use less space)
       integer                     :: NelL(2), NelR(2)
       INTEGER                     :: nTotalElem                              ! Number of elements in mesh
@@ -390,12 +392,23 @@ Module DGSEMClass
             call self% mesh% IBM% GetDomainExtreme( self% mesh% elements )
             call self% mesh% IBM% construct( controlVariables )
          end if
+         allocate( self% mesh% IBM% penalization(size(self% mesh% elements)) )
+         self% mesh% IBM% penalization = self% mesh% IBM% eta
+
+         call ConstructIBMBoundaryConditions( self% mesh% IBM% NumOfSTL, self% mesh% IBM% bcType, self% mesh% IBM% STLfilename)
 !
 !        ------------------------------------------------
 !        building the IBM mask and the IBM band region
 !        ------------------------------------------------
 !
-         call self% mesh% IBM% build( self% mesh% elements, self% mesh% no_of_elements, self% mesh% NDOF, self% mesh% child )
+         do STLNum = 1, self% mesh% IBM% NumOfSTL
+            call self% mesh% IBM% build( self% mesh% elements, self% mesh% faces, self% mesh% MPIfaces, self% mesh% NDOF, STLNum, self% mesh% child, .false., 0 )
+         end do 
+         
+         if( self% mesh% IBM% HO_IBM ) then 
+            self% mesh% HO_IBM = .true.
+            call self% mesh% IBM% buildHOfaces( self% mesh% elements, self% mesh% faces )
+         end if 
       end if
 
 !

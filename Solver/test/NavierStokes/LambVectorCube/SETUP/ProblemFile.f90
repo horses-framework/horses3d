@@ -372,6 +372,20 @@ end module MMS
    
          end subroutine UserDefinedSourceTermNS
 #endif
+
+#ifdef FLOW
+      subroutine UserDefinedIBMKinematicsNS( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
+         use SMConstants
+         use FluidData
+         use PhysicsStorage
+         IMPLICIT NONE
+         real(kind=RP),           intent(inout) :: x(NDIM), V(NDIM)
+         real(kind=RP),           intent(in)    :: t, dt
+         real(kind=RP),           intent(in)    :: cL, cD 
+         type(RefValues_t),       intent(in)    :: refValues_
+         logical,                 intent(in)    :: GetVelocity, UpdatePosition
+      end subroutine UserDefinedIBMKinematicsNS
+#endif
 !
 !//////////////////////////////////////////////////////////////////////// 
 ! 

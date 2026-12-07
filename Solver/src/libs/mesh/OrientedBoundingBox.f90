@@ -7,10 +7,10 @@ module OrientedBoundingBox
 
    implicit none   
    
-   integer,       parameter :: TASK_THRESHOLD = 10000, LOCAL = 0, GLOBAL =1
+   integer,       parameter :: TASK_THRESHOLD = 10000, LOCAL = 0, GLOBAL =1, BOXVERTICES = 8
    real(kind=RP), parameter :: SAFETY_FACTOR = 0.001_RP
 
-   public :: OBB, sortReal, ElementOBBintersect, LOCAL, GLOBAL
+   public :: OBB, OBB_all, sortReal, ElementOBBintersect, LOCAL, GLOBAL
 
 !
 !  **************************************************
@@ -44,31 +44,45 @@ module OrientedBoundingBox
 !  **************************************************
    type OBB_type
       
-      type(point_type), dimension(:), allocatable :: Points, HullPoints
-      type(rectangle)                             :: MBR
-      real(kind=rp),    dimension(NDIM,8)         :: vertices, LocVertices
-      real(kind=rp),    dimension(NDIM,NDIM)      :: R, invR
-      real(kind=rp),    dimension(NDIM)           :: CloudCenter, LocFrameCenter
-      real(kind=rp)                               :: nMin, nMax
-      integer                                     :: NumOfPoints, center, left, right
-      character(len=LINE_LENGTH)                  :: filename
-      logical                                     :: verbose, AAB
+      type(point_type), dimension(:), allocatable   :: Points, allPoints
+      type(rectangle)                               :: MBR
+      real(kind=rp),    dimension(NDIM,BOXVERTICES) :: vertices, LocVertices, partitionVertices, &
+                                                       GlobalVertices
+      real(kind=rp),    dimension(NDIM,NDIM)        :: R, invR
+      real(kind=rp),    dimension(NDIM)             :: CloudCenter, LocFrameCenter 
+      real(kind=rp)                                 :: nMin, nMax
+      integer                                       :: NumOfPoints, center, left, right, maxAxis, minAxis
+      character(len=LINE_LENGTH)                    :: filename
+      logical                                       :: verbose, AAB
       
       contains
          procedure :: construct             => OBB_construct
          procedure :: ReadStorePoints       => OBB_ReadStorePoints
+         procedure :: ReadPointsList        => OBB_ReadPointsList
          procedure :: ComputeAngle          => OBB_ComputeAngle
          procedure :: SortingNodes          => OBB_SortingNodes
          procedure :: isPointInside         => OBB_isPointInside
          procedure :: ChangeObjsRefFrame    => OBB_ChangeObjsRefFrame
-         procedure :: STL_rotate            => OBB_STL_rotate
-         procedure :: STL_translate         => OBB_STL_translate
          procedure :: ChangeRefFrame
          procedure :: ComputeRotationMatrix 
          procedure :: plot                  => OBB_plot
+         procedure :: GetMaxAxis            => OBB_GetMaxAxis
+         procedure :: GetMinAxis            => OBB_GetMinAxis
+         procedure :: RotatePoints          => OBB_RotatePoints
+         procedure :: TranslatePoints       => OBB_TranslatePoints
+         procedure :: UpdateMBRCenter       => OBB_UpdateMBRCenter
+         procedure :: isPointInsideAAB      => OBB_isPointInsideAAB
+         procedure :: GetGLobalVertices     => OBB_GetGLobalVertices
+   end type
+
+   type OBB_all_t 
+      
+      type(OBB_type), allocatable :: OBB(:)
+
    end type
    
-   type(OBB_type), allocatable :: OBB(:)
+   type(OBB_type),  allocatable :: OBB(:)
+   type(OBB_all_t), allocatable :: OBB_all(:)
 
 contains
 !
@@ -230,9 +244,10 @@ contains
       !-local.variables-------------------
       integer                        :: i, j, n
       
-      this% NumOfPoints = NumOfVertices*stl% NumOfObjs
+      this% NumOfPoints = NumOfVertices * stl% NumOfObjs
       
-      allocate(this% Points(this% NumOfPoints))
+      allocate( this% Points(this% NumOfPoints),   &
+                this% allPoints(this% NumOfPoints) )
 
       n = 0
 
@@ -241,39 +256,70 @@ contains
       do i = 1, stl% NumOfObjs
          do j = 1, NumOfVertices
             n = n + 1
-            this% Points(n)% coords = Objs(i)% vertices(j)% coords
-            this% Points(n)% index = n
+            this% Points(n)% coords    = Objs(i)% vertices(j)% coords
+            this% Points(n)% index     = n
+            this% allPoints(n)% coords = Objs(i)% vertices(j)% coords
+            this% allPoints(n)% index  = n
          end do 
       end do
 
       end associate
 
    end subroutine OBB_ReadStorePoints
+
+   subroutine OBB_ReadPointsList( this, Points )
+
+      implicit none
+      !-arguments----------------------
+      class(OBB_type), intent(inout) :: this
+      real(kind=RP),   intent(in)    :: Points(:,:)
+      !-local.variables-------------------
+      integer                        :: i
+
+      this% NumOfPoints = size(Points,1)
+      
+      allocate( this% Points(this% NumOfPoints),   &
+                this% allPoints(this% NumOfPoints) )
+                
+      do i = 1, this% NumOfPoints
+         this% Points(i)% coords = Points(i,:)
+         this% Points(i)% index  = i 
+         this% allPoints(i)% coords = Points(i,:)
+         this% allPoints(i)% index  = i
+      end do
+
+   end subroutine OBB_ReadPointsList
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////
 !   
 !  -------------------------------------------------------------------------------------------
 !  Subroutine for plotting the OBB
 !  -------------------------------------------------------------------------------------------
-   subroutine OBB_plot( this )
+   subroutine OBB_plot( this, domain, iter )
       use PhysicsStorage
       use MPI_Process_Info
       implicit none
       !-arguments--------------------------
       class(OBB_type), intent(inout) :: this
+      integer, optional, intent(in) ::  domain, iter 
       !-local-variables----------------------
       integer                        :: i, funit
-
-      if( .not. MPI_Process% isRoot ) return
+      character(LINE_LENGTH) :: rank, filename, it 
+   real(kind=RP) :: v(NDIM)
+      !if( .not. MPI_Process% isRoot ) return
 
       funit = UnusedUnit()
+      write(rank,*) domain
+      write(it,*) iter
 
-      open(funit,file='IBM/OrientedBoundingBox_'//trim(this% filename)//'.tec', status='unknown')
+      filename = 'cylinder'//trim(adjustl(rank))//'_'//trim(adjustl(it))
+      open(funit,file='IBM/OrientedBoundingBox_'//trim(filename)//'.tec', status='unknown')
+      ! open(funit,file='IBM/OrientedBoundingBox_'//trim(this% filename)//'.tec', status='unknown')
 
       write(funit,"(a28)") 'TITLE = "OrientedBoudingBox"'
       write(funit,"(a25)") 'VARIABLES = "x", "y", "z"'
       write(funit,"(a69)") 'ZONE NODES=8, ELEMENTS = 6, DATAPACKING=POINT, ZONETYPE=FETETRAHEDRON'
-    
+
       do i = 1, 8
          write(funit,'(3E13.5)') Lref*this% vertices(1,i), Lref*this% vertices(2,i), Lref*this% vertices(3,i)
       end do 
@@ -305,7 +351,7 @@ contains
       T(NDIM,NDIM) = 1.0_RP
       T(1,1) = cos(this% MBR% Angle); T(2,2)  = T(1,1)
       T(1,2) = sin(this% MBR% Angle); T(2,1) = -T(1,2)
-            
+
       invT(:,1) = T(1,:)
       invT(:,2) = T(2,:)
       invT(:,3) = T(3,:)
@@ -313,19 +359,13 @@ contains
       select case( FRAME )
          
          case(LOCAL)
-         
-!~             b = matmul( this% invR,(v - this% CloudCenter))
-!~             b(1:2) = b(1:2) - this% MBR% Center
-!~             vNew = matmul(invR,b)
+ 
             b = matmul( this% R,(v - this% CloudCenter))
             b(1:2) = b(1:2) - this% MBR% Center
             vNew = matmul(T,b)
 
          case(GLOBAL)
          
-!~             b = matmul(R,v)
-!~             b(1:2) = b(1:2) + this% MBR% center
-!~             vNew = this% CloudCenter + matmul(this% R,b)
             b = matmul(invT,v)
             b(1:2) = b(1:2) + this% MBR% center
             vNew = this% CloudCenter + matmul(this% invR,b)
@@ -362,25 +402,28 @@ contains
 !  -------------------------------------------------
 ! This subroutine computes the Oriented Bounding Box. 
 !  -------------------------------------------------
-   subroutine OBB_construct( this, stl, isPlot, AAB )
+   subroutine OBB_construct( this, stl, isPlot, AAB, move, Points )
    
       implicit none
       !-arguments-----------------------------------
       class(OBB_type), intent(inout) :: this
       type(STLfile),   intent(in)    :: stl
-      logical,         intent(in)    :: isPlot, AAB
+      logical,         intent(in)    :: isPlot, AAB, move
+      real(kind=RP),  optional, intent(in) :: Points(:,:)
       !-local-variables-----------------------------
       type(Hull_type) :: Hull
       real(kind=rp)   :: EigenVal
       integer         :: i
-      
-      this% AAB = AAB
 
+      this% AAB = AAB
 ! 
 !     Reading the data
 !     ---------------
-      call this% ReadStorePoints( stl )
-
+      if( present(Points) ) then 
+         call this% ReadPointsList( Points )
+      else
+         call this% ReadStorePoints( stl )
+      end if 
 !
 !     Computing center of the points cloud
 !     ---------------------------------
@@ -401,27 +444,27 @@ contains
 !     Computing rotation matrix
 !     ------------------------
       call this% ComputeRotationMatrix( this% MBR% t1, this% MBR% t2, this% MBR% normal ) 
-
+      
 !
 !     Point projection
 !     ---------------
       call ProjectPointsOnPlane( this )
-
+      
 !
 !     Computing convex hull
 !     ---------------------
       call ConvexHull( Hull, this )
- 
+      
 !
 !     Minimum Bounding Rectangle
 !     ---------------------------
       call RotatingCalipers( Hull, this% MBR% Width, this% MBR% Length, this% MBR% Angle, this% MBR% Center, this% AAB )
-
+      
 !
 !     Setting vertices of the MBR
 !    -----------------------------
      call this% MBR% ComputeVertices()
-
+     
 !
 !     Extrusion
 !     ---------
@@ -429,15 +472,8 @@ contains
 
       if( isPlot ) call this% plot()
 
-      if(allocated(this% HullPoints)) deallocate(this% HullPoints)
-      allocate( this% HullPoints(Hull% NumOfPoints) )
-
-      do i = 1, Hull% NumOfPoints
-         this% HullPoints(i) = Hull% Points(i)
-      end do
-
-      deallocate(this% Points, Hull% Points)
-
+      deallocate(Hull% Points, this% Points, this% allpoints)
+      
    end subroutine OBB_construct
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////
@@ -789,67 +825,102 @@ contains
       type(OBB_type),  intent(inout) :: OBB
       !-local-variables--------------------------------------------
       type(point_type) ,pointer :: p, p1
-      integer                   :: i, LowestIndex, start
+      integer                   :: i, LowestIndex, start, index0, index1
       type(PointLinkedList)     :: convPoints
+
+      if( OBB% AAB ) then
+         allocate(Hull% Points(OBB% NumOfPoints))
+         Hull% NumOfPoints = OBB% NumOfPoints
+         do i = 1, OBB% NumOfPoints
+            Hull% Points(i) = OBB% Points(i)
+         end do 
+         return 
+      end if 
 !     
 !     Compute Left most point & set Hull's head
 !     -----------------------------------------
       call ComputeHullExtremePoint( OBB, LowestIndex )
-
+      
 !     
 !     Compute the angles
 !     ------------------
       call OBB% ComputeAngle( LowestIndex ) 
-
+      
 !
 !     Sorting points according to their angle  
 !     ---------------------------------------
-      call OBB% SortingNodes(1, OBB% NumOfPoints )  
-
-      convPoints = PointLinkedList()
-      call convPoints% add( OBB% Points(1) )
+      call OBB% SortingNodes(1, OBB% NumOfPoints ) 
       
-      !Check duplicate
-      if( almostEqual(OBB% Points(1)% coords(1), OBB% Points(2)% coords(1)) .and. &
-          almostEqual(OBB% Points(1)% coords(2), OBB% Points(2)% coords(2)) ) OBB% Points(2)% delete = .true.
-
-      do i = 2, OBB% NumOfPoints     
-         if( .not. OBB% Points(i)% delete ) then
-            call convPoints% add( OBB% Points(i) )
-            start = i+1
-            exit
-         end if
-      end do   
-        
-      Hull% NumOfPoints = 2
-
-      p  => convPoints% head
-      p1 => convPoints% head% next
-
-      do i = start, OBB% NumOfPoints
-         if( OBB% Points(i)% delete ) cycle
-         do while( RotationType(p, p1, OBB% Points(i) ) .eq. 1  )
-            p => p% prev; p1 => p1% prev
-            call convPoints% RemoveLast()
+      Hull% NumOfPoints = 2 
+      
+      index0 = 1
+      index1 = 2
+      do i = 3, OBB% NumOfPoints
+         do while( RotationType(OBB% Points(index0), OBB% Points(index1), OBB% Points(i) ) .eq. 1  ) 
+            OBB% Points(index1)% delete = .true.
+            index0 = index0-1; index1 = index1-1
             Hull% NumOfPoints = Hull% NumOfPoints - 1
+            if( index0 .le. 0 ) index0 = OBB% NumOfPoints
+            if( index1 .le. 0 ) index1 = OBB% NumOfPoints
          end do
-         call convPoints% add( OBB% Points(i) )
-         p1 => convPoints% head% prev; p => p1% prev
-         Hull% NumOfPoints = Hull% NumOfPoints + 1 
-      end do      
-
+         index0 = index1; index1 = i
+         Hull% NumOfPoints = Hull% NumOfPoints + 1
+      end do
+      
       allocate(Hull% Points(Hull% NumOfPoints))
       
-      p => convPoints% head
-
-      do i = 1, Hull% NumOfPoints
-         Hull% Points(i) = p
-         p => p% next
+      index0 = 0
+      do i = 1, OBB% NumOfPoints
+         if( OBB% Points(i)% delete ) cycle 
+         index0 = index0 + 1
+         Hull% Points(index0) = OBB% Points(i)
       end do
 	  
 	  nullify(p, p1)
+
+      ! convPoints = PointLinkedList()
+      ! call convPoints% add( OBB% Points(1) )
+      
+      ! !Check duplicate
+      ! if( almostEqual(OBB% Points(1)% coords(1), OBB% Points(2)% coords(1)) .and. &
+      !     almostEqual(OBB% Points(1)% coords(2), OBB% Points(2)% coords(2)) ) OBB% Points(2)% delete = .true.
+
+
+      ! do i = 2, OBB% NumOfPoints     
+      !    if( .not. OBB% Points(i)% delete ) then
+      !       call convPoints% add( OBB% Points(i) )
+      !       start = i+1
+      !       exit
+      !    end if
+      ! end do   
+        
+      ! Hull% NumOfPoints = 2
+
+      ! p  => convPoints% head
+      ! p1 => convPoints% head% next
+
+      ! do i = start, OBB% NumOfPoints
+      !    if( OBB% Points(i)% delete ) cycle
+      !    do while( RotationType(p, p1, OBB% Points(i) ) .eq. 1  )
+      !       p => p% prev; p1 => p1% prev
+      !       call convPoints% RemoveLast()
+      !       Hull% NumOfPoints = Hull% NumOfPoints - 1
+      !    end do
+      !    call convPoints% add( OBB% Points(i) )
+      !    p1 => convPoints% head% prev; p => p1% prev
+      !    Hull% NumOfPoints = Hull% NumOfPoints + 1 
+      ! end do      
+
+      ! allocate(Hull% Points(Hull% NumOfPoints))
+      
+      ! p => convPoints% head
+
+      ! do i = 1, Hull% NumOfPoints
+      !    Hull% Points(i) = p
+      !    p => p% next
+      ! end do
          
-      call convPoints% destruct()
+      ! call convPoints% destruct()
 
    end subroutine ConvexHull
 !
@@ -980,10 +1051,8 @@ contains
          Caliper1 = (/ 1.0_RP, 0.0_RP/)
          Caliper2 = (/ -1.0_RP, 0.0_RP/)
       
-         MinIndex = minloc(Hull% Points(:)% coords(2))
-         MaxIndex = maxloc(Hull% Points(:)% coords(2))
-      
-         indexMin1 = MinIndex(1); indexMax1 = MaxIndex(1)   
+         indexMin1 = minloc(Hull% Points(:)% coords(2),dim=1)
+         indexMax1 = maxloc(Hull% Points(:)% coords(2),dim=1)
       
          do while( RotAngle .lt. PI )
       
@@ -1095,6 +1164,40 @@ contains
       OBB% LocFrameCenter = OBB% CloudCenter + matmul(OBB% R, (/ OBB% MBR% Center,0.0_RP/))
       
    end subroutine ExtrudeMBR
+
+
+   subroutine OBB_UpdateMBRCenter( this )
+      use MappedGeometryClass
+      implicit none
+      !-arguments-------------------------------------------------
+      class(OBB_type), intent(inout) :: this
+
+      real(kind=RP) :: MBRCenter(NDIM), x(NDIM)
+      real(kind=RP) :: maxX, minX, maxY, minY, maxZ, minZ
+
+      ! maxX = maxval(this% vertices(IX,:))
+      ! minX = minval(this% vertices(IX,:))
+      ! maxY = maxval(this% vertices(IY,:))
+      ! minY = minval(this% vertices(IY,:))
+      ! maxZ = maxval(this% vertices(IZ,:))
+      ! minZ = minval(this% vertices(IZ,:))
+
+      ! MBRCenter(IX) = 0.5_RP*(maxX + minX)!sum(this% vertices(IX,:))/8.0_RP!
+      ! MBRCenter(IY) = 0.5_RP*(maxY + minY)
+      ! MBRCenter(IZ) = 0.5_RP*(maxZ + minZ)
+
+      ! x = MBRCenter - this% CloudCenter
+
+      ! this% MBR% Center = (/ vdot(x, this% MBR% t1), vdot(x, this% MBR% t2) /) 
+      ! x(1:NDIM-1) = this% MBR% center
+      ! this% MBR% Center = this% CloudCenter(1:NDIM-1) - x(1:NDIM-1)  !MBRCenter(1:NDIM-1) 
+
+      MBRCenter = this% LocFrameCenter - this% CloudCenter
+      MBRCenter = matmul(this% invR,MBRCenter)
+
+      this% MBR% Center = MBRCenter(1:NDIM-1)
+
+   end subroutine OBB_UpdateMBRCenter
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////
 !  
@@ -1107,13 +1210,12 @@ contains
       !-arguments------------------------------------
       class(OBB_type),             intent(inout) :: this
       real(kind=rp), dimension(:), intent(in)    :: coords
-      real(kind=rp),               intent(in)    :: coeff
+      real(kind=rp), optional,     intent(in)    :: coeff
       logical                                    :: isInsideOBB
       !-local-variables--------------------------------
-      real(kind=rp), dimension(NDIM) :: Point
-      real(kind=rp)                  :: Multcoeff
-      
-      optional :: coeff
+      real(kind=rp) :: Point(NDIM), Center(NDIM), Vertices(NDIM,BOXVERTICES)
+      real(kind=rp) :: Multcoeff
+      integer       :: i      
       
       if( present(coeff) ) then
          Multcoeff = coeff
@@ -1124,11 +1226,67 @@ contains
       call this% ChangeRefFrame(coords, LOCAL, Point)
       
       isInsideOBB = .false.
+
+      Center(IX) = sum(this% LocVertices(IX,:))/BOXVERTICES
+      Center(IY) = sum(this% LocVertices(IY,:))/BOXVERTICES
+      Center(IZ) = sum(this% LocVertices(IZ,:))/BOXVERTICES
       
+      do i = 1, BOXVERTICES
+         Vertices(IX,i) = Center(IX) + Multcoeff*(this% LocVertices(IX,i) - Center(IX))
+         Vertices(IY,i) = Center(IY) + Multcoeff*(this% LocVertices(IY,i) - Center(IY))
+         Vertices(IZ,i) = Center(IZ) + Multcoeff*(this% LocVertices(IZ,i) - Center(IZ))
+      end do
       !check x y z     
-       if( isInsideBox(Point, Multcoeff*this% LocVertices) ) isInsideOBB = .true.
+       if( isInsideBox(Point, Vertices) ) isInsideOBB = .true.
 
    end function OBB_isPointInside
+
+   subroutine OBB_GetGLobalVertices( this )
+      use MPI_Utilities
+      implicit none 
+
+      class(OBB_type), intent(inout) :: this 
+      !-local-variables--------------------------------
+      real(kind=rp) :: Vertices(NDIM,BOXVERTICES)
+      integer       :: i      
+      
+      this% GlobalVertices = this% Vertices
+
+      call MPI_MinMax(this% GlobalVertices(IX,1), this% GlobalVertices(IX,7))
+      call MPI_MinMax(this% GlobalVertices(IY,1), this% GlobalVertices(IY,7))
+      call MPI_MinMax(this% GlobalVertices(IZ,1), this% GlobalVertices(IZ,7))
+
+      this% GlobalVertices(:,2) = (/this% GlobalVertices(IX,7), this% GlobalVertices(IY,1), this% GlobalVertices(IZ,1)/)
+      this% GlobalVertices(:,6) = (/this% GlobalVertices(IX,7), this% GlobalVertices(IY,1), this% GlobalVertices(IZ,7)/)
+
+      this% GlobalVertices(:,3) = (/this% GlobalVertices(IX,7), this% GlobalVertices(IY,7), this% GlobalVertices(IZ,1)/)
+      this% GlobalVertices(:,5) = (/this% GlobalVertices(IX,1), this% GlobalVertices(IY,1), this% GlobalVertices(IZ,7)/)
+
+      this% GlobalVertices(:,4) = (/this% GlobalVertices(IX,1), this% GlobalVertices(IY,7), this% GlobalVertices(IZ,1)/)
+      this% GlobalVertices(:,8) = (/this% GlobalVertices(IX,1), this% GlobalVertices(IY,7), this% GlobalVertices(IZ,7)/)
+
+      do i = 1, BOXVERTICES
+         call this% ChangeRefFrame(this% GlobalVertices(:,i), LOCAL, this% LocVertices(:,i) )
+      end do 
+
+   end subroutine OBB_GetGLobalVertices
+
+   function OBB_isPointInsideAAB( this, coords ) result( isInsideAAB )
+   
+      implicit none
+      !-arguments------------------------------------
+      class(OBB_type),             intent(inout) :: this
+      real(kind=rp), dimension(:), intent(in)    :: coords
+      logical                                    :: isInsideAAB
+      !-local-variables--------------------------------
+      real(kind=rp) :: x(NDIM), Center(NDIM), Vertices(NDIM,BOXVERTICES)     
+      
+      isInsideAAB = .false.
+      Vertices    = this% GlobalVertices 
+      !check x y z     
+       if( isInsideBox(coords, Vertices) ) isInsideAAB = .true. 
+
+   end function OBB_isPointInsideAAB
    
    
    subroutine OBB_ChangeObjsRefFrame( this, objs, FRAME )
@@ -1150,74 +1308,90 @@ contains
 !$omp end do
 !$omp end parallel
    end subroutine OBB_ChangeObjsRefFrame   
+
+   integer function OBB_GetMaxAxis( this )
+
+      implicit none 
+
+      class(OBB_type),   intent(inout) :: this 
+
+      OBB_GetMaxAxis = maxloc((/this% MBR% Length, this% MBR% Width, &
+                               abs(this% nMax) + abs(this% nMin)/),  &
+                               dim=1                                 )
+
+   end function OBB_GetMaxAxis
+
+   integer function OBB_GetMinAxis( this, maxAxis, clipAxis )
+
+      implicit none 
+
+      class(OBB_type), intent(inout) :: this 
+      integer,         intent(in)    :: maxAxis, clipAxis 
+
+      real(kind=RP) :: dx, dy, dz 
+      integer       :: i, vec(NDIM), minAxis
+
+      ! minAxis = minloc((/this% MBR% Length, this% MBR% Width, &
+      !                   abs(this% nMax) + abs(this% nMin)/), &
+      !                   dim=1                                )
+
+      dx = abs( this% GlobalVertices(IX,7) - this% GlobalVertices(IX,1) )
+      dy = abs( this% GlobalVertices(IY,7) - this% GlobalVertices(IY,1) )
+      dz = abs( this% GlobalVertices(IZ,7) - this% GlobalVertices(IZ,1) )
+
+      minAxis = minloc((/dx,dy,dz/),dim=1)
+
+      vec = 0
+      do i = 1, NDIM
+         if( i .eq. ClipAxis ) cycle  
+         if( i .eq. maxAxis  ) cycle
+         vec(i)  = i 
+      end do
+
+      if( vec(minAxis) .eq. 0 ) then 
+         do i = 1, NDIM 
+            if( vec(i) .ne. 0 ) minAxis = i 
+         end do 
+      end if 
+
+      OBB_GetMinAxis = minAxis
+
+   end function OBB_GetMinAxis
+
+   subroutine OBB_RotatePoints( this, stl )
+
+      implicit none 
       
-   subroutine OBB_STL_rotate( this, stl, surface )
-   
-      implicit none
-      !-arguments-----------------------------
-      class(OBB_type), intent(inout) :: this
-      type(STLfile),   intent(inout) :: stl
-      logical,         intent(in)    :: surface
-      !-local-variables-----------------------
-      real(kind=RP) :: meanCoords(NDIM), meanCoordsNew(NDIM), shiftVec(NDIM)
-      integer       :: i, j, NumOfPoints, Vertices
+      class(OBB_type), intent(inout) :: this 
+      type(STLfile),   intent(in)    :: stl 
 
-      NumOfPoints = 3*stl% NumOfObjs; meanCoordsNew = 0.0_RP; meanCoords = 0.0_RP
+      integer :: i 
 
-      if( surface ) then 
-         Vertices = NumOfVertices + 4
-      else
-         Vertices = NumOfVertices
-      end if
-!$omp parallel 
-!$omp do schedule(runtime) private(j)
-      do i = 1, stl% NumOfObjs
-         do j = 1, Vertices
-            stl% ObjectsList(i)% vertices(j)% coords = matmul( stl% rotationMatrix, stl% ObjectsList(i)% vertices(j)% coords - stl% rotationCenter )   
-         end do
-      end do
-!$omp end do 
-!$omp end parallel   
-!$omp parallel 
-!$omp do schedule(runtime) private(j)
-      do i = 1, stl%  NumOfObjs
-         do j = 1, Vertices
-            ! going back to the original reference frame
-            stl% ObjectsList(i)% vertices(j)% coords = stl% ObjectsList(i)% vertices(j)% coords + stl% rotationCenter
-         end do
-      end do
-!$omp end do
-!$omp end parallel
-   end subroutine OBB_STL_rotate
-   
-   subroutine OBB_STL_translate( this, stl, surface )
-   
-      implicit none
-      !-arguments-----------------------------
-      class(OBB_type), intent(inout) :: this
-      type(STLfile),   intent(inout) :: stl
-      logical,         intent(in)    :: surface 
-      !-local-variables-----------------------
-      real(kind=RP) :: meanCoords(NDIM)
-      integer       :: i, j, NumOfPoints, Vertices
-      
-      meanCoords = 0.0_RP; NumOfPoints = 0
+      allocate(this% points(this% NumOfPoints)) 
 
-      if( surface ) then 
-         Vertices = NumOfVertices + 4
-      else
-         Vertices = NumOfVertices
-      end if
-!$omp parallel
-!$omp do schedule(runtime) private(j)
-      do i = 1, stl% NumOfObjs
-         do j = 1, Vertices
-            stl% ObjectsList(i)% vertices(j)% coords(stl% motionAxis) = stl% ObjectsList(i)% vertices(j)% coords(stl% motionAxis) + stl% ds
-         end do
+      do i = 1, this% NumOfPoints
+         this% allPoints(i)% coords = matmul( stl% rotationMatrix, this% allPoints(i)% coords-stl% rotationCenter )
+         this% allPoints(i)% coords = this% allPoints(i)% coords + stl% rotationCenter
+         this% points(i)% coords    = this% allPoints(i)% coords
+         this% points(i)% index     = this% allPoints(i)% index
       end do
-!$omp end do 
-!$omp end parallel   
-   end subroutine OBB_STL_translate
+
+   end subroutine OBB_RotatePoints
+
+   subroutine OBB_TranslatePoints( this, stl )
+
+      implicit none 
+
+      class(OBB_type), intent(inout) :: this 
+      type(STLfile),   intent(in)    :: stl 
+
+      integer :: i 
+
+      do i = 1, this% NumOfPoints
+         this% points(i)% coords = this% points(i)% coords + stl% ds
+      end do
+
+   end subroutine OBB_TranslatePoints
 !
 !/////////////////////////////////////////////////////////////////////////////////////////////
 !  
@@ -1456,6 +1630,5 @@ contains
       t = tmin
 
    end subroutine RayAABIntersection
-
 
 end module OrientedBoundingBox
