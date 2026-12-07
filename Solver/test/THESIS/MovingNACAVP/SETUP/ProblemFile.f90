@@ -505,41 +505,43 @@ end module ProblemFileFunctions
          type(RefValues_t),       intent(in)    :: refValues_
          logical,                 intent(in)    :: GetVelocity, UpdatePosition
 
-         real(kind=RP) :: dx(NDIM), time, V_new(NDIM), x_new(NDIM), rC0(NDIM), rC_new(NDIM)
+         real(kind=RP) :: dx(NDIM), time, V_new(NDIM), x_new(NDIM), rC_0(NDIM), rC_old(NDIM), rC_new(NDIM)
          real(kind=RP) :: R(NDIM,NDIM), theta_new, theta_old, dtheta, dthetadt
-         real(kind=RP) :: b_new, b_old, db, dbdt, t_n, t_o
+         real(kind=RP) :: b_new, b_old, dbdt, t_n, t_o
 #if defined(NAVIERSTOKES) 
          
          t_n = t 
          t_o = t - dt 
 
-         theta_new = 80._RP/180._RP * PI * t_n**2 * (t_n**2 - 4._P*t_n + 4._RP) 
-         theta_old = 80._RP/180._RP * PI * t_o**2 * (t_o**2 - 4._P*t_o + 4._RP)  
+         theta_new = 80._RP/180._RP * PI * t_n**2 * (t_n**2 - 4._RP*t_n + 4._RP) 
+         theta_old = 80._RP/180._RP * PI * t_o**2 * (t_o**2 - 4._RP*t_o + 4._RP)  
 
          b_new = t_n**3 * (-8._RP*t_n**3 + 51._RP*t_n**2 - 111._RP*t_n + 84._RP)/16._RP
          b_old = t_o**3 * (-8._RP*t_o**3 + 51._RP*t_o**2 - 111._RP*t_o + 84._RP)/16._RP
 
          dtheta = theta_new - theta_old
-         db     = b_new - b_old
          
          ! rotation center at time 0
          rC_0(IX) = 0.25_RP 
          rC_0(IY) = 0.0_RP  
          rC_0(IZ) = 0.0_RP 
-         ! actual rotation center
+         ! rotation centre at t - dt and at t
+         rC_old     = rC_0
+         rC_old(IY) = rC_0(IY) + b_old
          rC_new     = rC_0
-         rC_new(IY) = rC_0(IY) + db   
+         rC_new(IY) = rC_0(IY) + b_new
 
          R = 0.0_RP 
 
          R(3,3) =  1.0_RP
-         R(1,1) =  cos(theta)
-         R(1,2) = -sin(theta)
-         R(2,1) =  sin(theta)
-         R(2,2) =  cos(theta)
+!        x is the position at t - dt; rotate by -dtheta (same sense as V_new below)
+         R(1,1) =  cos(dtheta)
+         R(1,2) =  sin(dtheta)
+         R(2,1) = -sin(dtheta)
+         R(2,2) =  cos(dtheta)
 
-         dx    = x -  rC_new
-         x_new = matmul(R,dx) + rC_0
+         dx    = x - rC_old
+         x_new = matmul(R,dx) + rC_new
 
          !db/dt; dtheta/dt 
          dthetadt = 80._RP/180._RP * PI * (4._RP*t**3 - 12._RP*t**2 + 8._RP*t) 
