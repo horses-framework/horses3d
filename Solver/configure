@@ -91,6 +91,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/LambVector \
             ./NavierStokes/LambVectorCube \
             ./NavierStokes/RotaryPeriodic \
+            ./NavierStokes/MLRK_RotaryPeriodic \
             ./IncompressibleNS/Convergence \
             ./IncompressibleNS/Kovasznay \
             ./IncompressibleNS/TaylorGreen \
