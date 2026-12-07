@@ -1140,7 +1140,7 @@ module TessellationTypes
          loweredLine = currentLine
          call toLower(loweredLine)
 
-         if ( index(trim(loweredLine),"#define stlboundary") .ne. 0 ) then
+         if ( index(trim(loweredLine),"#define stl") .ne. 0 ) then
             inside = CheckIfStlNameIsContained(trim(loweredLine), trim(loweredbname)) 
          end if
 

@@ -537,18 +537,18 @@ module GenericBoundaryConditionClass
          logical     :: found
                
       
-         str = "#define stlboundary"
 !
-!        Exit if not a #define boundary sentinel
-!        ---------------------------------------
-         if ( line(1:len_trim(str)) .ne. trim(str) ) then
+!        Accept "#define stlboundary" and the older "#define stl". The longer one is
+!        tested first because "#define stl" is a prefix of it.
+!        ------------------------------------------------------------------------
+         if ( index(line, "#define stlboundary") .eq. 1 ) then
+            str = adjustl(line(len("#define stlboundary")+1:len_trim(line)))
+         else if ( index(line, "#define stl ") .eq. 1 ) then
+            str = adjustl(line(len("#define stl ")+1:len_trim(line)))
+         else
             CheckIfStlNameIsContained = .false.
             return
          end if
-!
-!        Get only the boundary names
-!        ---------------------------
-         str = adjustl(line(len_trim(str)+1:len_trim(line)))
 !
 !        Exit if empty
 !        -------------
