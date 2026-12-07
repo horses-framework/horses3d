@@ -396,7 +396,8 @@ module SurfaceMonitorClass
          if( self% IBM ) then 
             STLNum = self% marker
             ! if( mesh % IBM% stl(STLNum)% move ) then 
-            if( mesh % IBM % stl(STLNum) % move .or. &
+            if( mesh % IBM % stl(STLNum) % move    .or. &
+                mesh % IBM % stl(STLNum) % FSImove .or. &
                 mesh % IBM % stl(STLNum) % FSIPitchmove ) then
                   
                call mesh % IBM% DestroyBandRegion( STLNum )
