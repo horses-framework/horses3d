@@ -52,6 +52,7 @@ Tests/TestMeshes/CylinderNSpol3_v2.mesh
 *.nssa
 *.ins
 *.caa
+*.tools
 bin/
 Makefile
 Makefile.template

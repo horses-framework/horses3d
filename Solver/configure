@@ -121,7 +121,9 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Particles/ParticleBoundaryCond \
             ./Acoustic/ManufacturedSolution \
             ./Acoustic/LambVectorTimeInterpolation \
-            ./Acoustic/LambVectorCube "
+            ./Acoustic/LambVectorCube \
+            ./Acoustic/HeterogeneousInterface \
+            ./Acoustic/PlaneWave "
 
 ##################################################
 ## 	GENERATE TUTORIALS			##
