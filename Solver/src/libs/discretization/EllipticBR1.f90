@@ -189,7 +189,7 @@ module EllipticBR1
 !        ---------------
 !
          integer                :: i, j, k
-         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel, Depth, dr
+         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel, Depth
          logical                :: compute_element
          logical, allocatable   :: face_mask(:)
 
@@ -211,7 +211,6 @@ module EllipticBR1
             locLevel = Level
             Depth = 1
             if (present(Depth_)) Depth = Depth_
-            dr = max(Depth-1, 0)   ! the rotary faces were rotated back on one depth less than the face loop; kept as is
 !
 !        *******************************************
 !        Compute Riemann solvers of non-shared faces
@@ -241,7 +240,7 @@ module EllipticBR1
 			 end do
 !$omp end do 
 
-         call RotateBackRotaryFacesGradientFlux(mesh, mesh % MLRK % depth(dr) % n(locLevel,ML_F_INTERIOR), mesh % MLRK % depth(dr) % fID_Interior(1:mesh % MLRK % depth(dr) % n(locLevel,ML_F_INTERIOR)))
+         call RotateBackRotaryFacesGradientFlux(mesh, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_INTERIOR), mesh % MLRK % depth(Depth) % fID_Interior(1:mesh % MLRK % depth(Depth) % n(locLevel,ML_F_INTERIOR)))
 !
 !$omp do schedule(runtime) private(eID)
 			 do iEl = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_E_SEQ) 
