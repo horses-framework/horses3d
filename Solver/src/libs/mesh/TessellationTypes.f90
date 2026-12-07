@@ -978,7 +978,7 @@ module TessellationTypes
          associate(obj => this% ObjectsList(i))
          do j = 1, NumOfVertices
             obj% vertices(j)% FSIcoords_stl0 = obj% vertices(j)% coords
-            call this % FSIGetPointModePhi(obj% vertices(j)% coords, obj% vertices(j)% FSIPointModePhi) 
+            if( this% FSImove ) call this % FSIGetPointModePhi(obj% vertices(j)% coords, obj% vertices(j)% FSIPointModePhi) 
          end do
 
          X1 = obj%vertices(1)%coords
@@ -994,7 +994,7 @@ module TessellationTypes
             ! obj% IntegrationVertices(j)% coords = obj% vertices(j)% coords
 
             obj% IntegrationVertices(j)% FSIcoords_stl0 = obj% IntegrationVertices(j)% coords
-            call this % FSIGetPointModePhi(obj% IntegrationVertices(j)% coords, obj% IntegrationVertices(j)% FSIPointModePhi) 
+            if( this% FSImove ) call this % FSIGetPointModePhi(obj% IntegrationVertices(j)% coords, obj% IntegrationVertices(j)% FSIPointModePhi) 
          end do
 
          end associate 
