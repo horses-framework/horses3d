@@ -6436,6 +6436,7 @@ subroutine HexMesh_pAdapt_MPI (self, NNew, controlVariables)
          if (allocated(e% isInsideBody)) deallocate(e% isInsideBody)
          if (allocated(e% isForcingPoint)) deallocate(e% isForcingPoint)
          if (allocated(e% STL)) deallocate(e% STL)
+         if (allocated(e% forcingPointIndex)) deallocate(e% forcingPointIndex)
 
          e % IBMConstruct = .false.
 
