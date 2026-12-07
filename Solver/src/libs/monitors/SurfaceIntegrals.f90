@@ -532,7 +532,7 @@ module SurfaceIntegrals
 
       do i = 1, IBM% stl(STLNum)% NumOfObjs
          associate(obj => IBM% stl(STLNum)% ObjectsList(i))
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, IBM% stl(STLNum)% NumOfIntegrationVertices
             if( IBM% HO_IBM ) then 
                Q = obj% IntegrationVertices(j)% Q
             else
@@ -626,7 +626,7 @@ module SurfaceIntegrals
       
       do i = 1, IBM% stl(STLNum)% NumOfObjs
          associate( obj =>  IBM% stl(STLNum)% ObjectsList(i) )
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, IBM% stl(STLNum)% NumOfIntegrationVertices
             if( IBM% HO_IBM ) then
                Q   = obj% IntegrationVertices(j)% Q 
                U_x = obj% IntegrationVertices(j)% U_x

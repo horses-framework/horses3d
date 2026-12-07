@@ -1248,7 +1248,7 @@ module IBMClass
          N = this% N 
          associate( spA => NodalStorage(N) )
          do i = 1, this% stl(STLNum)% NumOfObjs
-            do j = 1, NumOfIntegrationVertices
+            do j = 1, this% stl(STLNum)% NumOfIntegrationVertices
                if( this% zoneMask(STLNum) ) then 
                   do k = 0, N 
                      tocopy% NumOfObjs                           = tocopy% NumOfObjs + 1
@@ -1517,7 +1517,7 @@ module IBMClass
             end do 
             call this% stl(STLNum)% updateNormals( this% stl(STLNum)% ObjectsList(i) )
             if( this% ComputeBandRegion ) then 
-               do j = 1, NumOfIntegrationVertices
+               do j = 1, this% stl(STLNum)% NumOfIntegrationVertices
 #if defined(NAVIERSTOKES)
                   call BCsIBM(STLNum)% bc% PositionMoving_IBM( this% stl(STLNum)% ObjectsList(i)% IntegrationVertices(j)% coords, this%t, this% dt, cL, cD )
 #endif
@@ -1568,7 +1568,7 @@ module IBMClass
             end do 
             call this% stl(STLNum)% updateNormals( this% stl(STLNum)% ObjectsList(i) )
             if( this% ComputeBandRegion ) then 
-               do j = 1, NumOfIntegrationVertices
+               do j = 1, this% stl(STLNum)% NumOfIntegrationVertices
                   call this% stl(STLNum) % FSIUpdatePosition(this% stl(STLNum)% ObjectsList(i)% IntegrationVertices(j))
                end do 
             end if 
@@ -1626,7 +1626,7 @@ module IBMClass
             end do
             call this% stl(STLNum)% updateNormals( this% stl(STLNum)% ObjectsList(i) )
             if( this% ComputeBandRegion ) then
-               do j = 1, NumOfIntegrationVertices
+               do j = 1, this% stl(STLNum)% NumOfIntegrationVertices
                   call this% stl(STLNum)% FSIPitchUpdatePosition(this% stl(STLNum)% ObjectsList(i)% IntegrationVertices(j))
                end do
             end if
@@ -2118,12 +2118,12 @@ module IBMClass
 
       allocate(this% IBM_HOIntegrationPoints(MPI_Process% nProcs))
 
-      call this% IBM_HOIntegrationPoints(domain)% build(this% stl(STLNum)% NumOfObjs*NumOfIntegrationVertices)
+      call this% IBM_HOIntegrationPoints(domain)% build(this% stl(STLNum)% NumOfObjs*this% stl(STLNum)% NumOfIntegrationVertices)
 
       counter = 1
 
       do i = 1, this% stl(STLNum)% NumOfObjs
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% stl(STLNum)% NumOfIntegrationVertices
             call OBB(STLNum)% ChangeRefFrame(this% stl(STLNum)% ObjectsList(i)% IntegrationVertices(j)% coords, GLOBAL, Point)
             this% IBM_HOIntegrationPoints(domain)% x(counter)% coords         = Point
             this% IBM_HOIntegrationPoints(domain)% x(counter)% local_position = (/i,j,0/)
@@ -3733,7 +3733,7 @@ module IBMClass
 
       do i = 1, this% stl(STLNum)% NumOfObjs
          associate( obj =>  this% stl(STLNum)% ObjectsList(i) )
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% stl(STLNum)% NumOfIntegrationVertices
             call this% GetPointInterpolation( obj% IntegrationVertices(j), this% BandRegion(STLnum)% IBMmask )       
             call GetPointState( NCONS, obj% IntegrationVertices(j), this% BandRegion(STLnum)% IBMmask, this% NumOfInterPoints, this% InterpolationType, Q )
             call GetPointGrads( NCONS, obj% IntegrationVertices(j), this% BandRegion(STLnum)% IBMmask, this% NumOfInterPoints, this% InterpolationType, U_x, U_y, U_z )

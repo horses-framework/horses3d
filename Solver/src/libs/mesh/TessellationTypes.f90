@@ -18,7 +18,6 @@ module TessellationTypes
    integer, parameter :: FORCING_POINT = 1, NOT_FORCING_POINT = 0, ROTATION = 1, LINEAR = 2
    integer, parameter :: POINT_ON_PLANE = 0, POINT_IN_FRONT_PLANE = 1, POINT_BEHIND_PLANE = 2
    integer, parameter :: NumOfVertices = 3
-   integer            :: NumOfIntegrationVertices = 1
 
 !
 !  **************************************************
@@ -122,6 +121,7 @@ module TessellationTypes
       ! FSI
       real(kind=RP)                                :: FSILengthScale_dimM, FSIRho_dimKgM3, FSIUinlet_dimMS
       integer                                      :: quadOrder
+      integer                                      :: NumOfIntegrationVertices = 0
       ! FSImove: Modal approach
       logical                                      :: FSImove,FSI_IfRigidPart
       integer                                      :: FSINumOfMode, FSIModeDIM, FSInumOfControlPoint
@@ -967,7 +967,7 @@ module TessellationTypes
       real(kind=RP), allocatable    :: lambda(:,:), weight(:)
       real(kind=RP)                 :: X1(NDIM), X2(NDIM), X3(NDIM), Xq(NDIM)
 
-      call TriQuadPoints(this% quadOrder, lambda, weight, NumOfIntegrationVertices)
+      call TriQuadPoints(this% quadOrder, lambda, weight, this% NumOfIntegrationVertices)
 
       ! -----------------------------------------------------------
       ! Set IntegrationPoints for calculating force on body ib
@@ -985,9 +985,9 @@ module TessellationTypes
          X2 = obj%vertices(2)%coords
          X3 = obj%vertices(3)%coords
 
-         if( .not. allocated(obj% IntegrationVertices) ) allocate( obj% IntegrationVertices(NumOfIntegrationVertices) )
+         if( .not. allocated(obj% IntegrationVertices) ) allocate( obj% IntegrationVertices(this% NumOfIntegrationVertices) )
 
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% NumOfIntegrationVertices
             Xq = lambda(j,1)*X1 + lambda(j,2)*X2 + lambda(j,3)*X3
             obj%IntegrationVertices(j)% coords = Xq
             obj%IntegrationVertices(j)% weight = weight(j)
@@ -1467,7 +1467,7 @@ module TessellationTypes
       do i = 1, this% NumOfObjs
          deallocate(this% ObjectsList(i)% vertices)
          if( allocated(this% ObjectsList(i)% IntegrationVertices) ) then 
-            do j = 1, NumOfIntegrationVertices
+            do j = 1, size(this% ObjectsList(i)% IntegrationVertices)
                deallocate( this% ObjectsList(i)% IntegrationVertices(j)% domains, &
                            this% ObjectsList(i)% IntegrationVertices(j)% indeces, & 
                            this% ObjectsList(i)% IntegrationVertices(j)% invPhi,  &
@@ -1660,7 +1660,7 @@ module TessellationTypes
       integer :: i, j
       
       do i = 1, this% NumOfObjs
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% NumOfIntegrationVertices
             allocate( this% ObjectsList(i)% IntegrationVertices(j)% domains(NumOfInterPoints),                 &
                       this% ObjectsList(i)% IntegrationVertices(j)% indeces(NumOfInterPoints),                 &
                       this% ObjectsList(i)% IntegrationVertices(j)% invPhi(NumOfInterPoints,NumOfInterPoints), &
@@ -1677,14 +1677,14 @@ module TessellationTypes
       class(STLfile), intent(inout) :: this 
       real(kind=RP)                 :: STL_ComputeScalarIntegral
 
-      real(kind=RP) :: ScalarVar(NumOfIntegrationVertices)
+      real(kind=RP) :: ScalarVar(this% NumOfIntegrationVertices)
       integer       :: i, j
 
       STL_ComputeScalarIntegral = 0.0_RP
 
       do i = 1, this% NumOfObjs
          associate( obj => this% ObjectsList(i) )
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% NumOfIntegrationVertices
             ScalarVar(j) = obj% IntegrationVertices(j)% ScalarValue
          end do
          STL_ComputeScalarIntegral = STL_ComputeScalarIntegral + TriangleScalarIntegral( obj, ScalarVar )
@@ -1700,14 +1700,14 @@ module TessellationTypes
       class(STLfile), intent(inout) :: this 
       real(kind=RP)                 :: STL_ComputeVectorIntegral(NDIM)
 
-      real(kind=RP) :: VectorVar(NDIM,NumOfIntegrationVertices)
+      real(kind=RP) :: VectorVar(NDIM,this% NumOfIntegrationVertices)
       integer       :: i, j
 
       STL_ComputeVectorIntegral = 0.0_RP
 
       do i = 1, this% NumOfObjs
          associate( obj => this% ObjectsList(i) )
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% NumOfIntegrationVertices
             VectorVar(:,j) = obj% IntegrationVertices(j)% VectorValue
          end do
          STL_ComputeVectorIntegral = STL_ComputeVectorIntegral + TriangleVectorIntegral( obj, VectorVar )
@@ -1722,7 +1722,7 @@ module TessellationTypes
       real(kind=RP),     intent(in)    :: CofR(NDIM)
       logical, optional, intent(in)    :: useFSIPointForce
       real(kind=RP)                 :: Moment(NDIM)
-      real(kind=RP) :: VectorVar(NDIM, NumOfIntegrationVertices)
+      real(kind=RP) :: VectorVar(NDIM, this% NumOfIntegrationVertices)
       real(kind=RP) :: r(3), F(3)
       integer :: i, j
       logical :: FSIForce
@@ -1734,7 +1734,7 @@ module TessellationTypes
    
       do i = 1, this % NumOfObjs
          associate( obj => this% ObjectsList(i) )
-            do j = 1, NumOfIntegrationVertices
+            do j = 1, this% NumOfIntegrationVertices
                if( FSIForce ) then
                   VectorVar(:,j) = obj% IntegrationVertices(j)% FSIPointForce
                else
@@ -1751,7 +1751,7 @@ module TessellationTypes
       implicit none 
 
       type(object_type), intent(in) :: obj 
-      real(kind=RP),     intent(in) :: ScalarVar(NumOfIntegrationVertices)
+      real(kind=RP),     intent(in) :: ScalarVar(:)
       real(kind=RP)                 :: Val
 
       real(kind=RP)                 :: AB(NDIM), AC(NDIM), S(NDIM), A
@@ -1764,7 +1764,7 @@ module TessellationTypes
       A = 0.5_RP * norm2(S)
 
       Val = 0.0_RP
-      do j = 1, NumOfIntegrationVertices
+      do j = 1, size(obj% IntegrationVertices)
          weight = obj%IntegrationVertices(j)%weight
          Val = Val + weight * ScalarVar(j)
       end do
@@ -1782,7 +1782,7 @@ module TessellationTypes
       implicit none 
 
       type(object_type), intent(in) :: obj 
-      real(kind=RP),     intent(in) :: VectorVar(NDIM,NumOfIntegrationVertices)
+      real(kind=RP),     intent(in) :: VectorVar(:,:)
       real(kind=RP)                 :: Val(NDIM)
  
       real(kind=RP) :: AB(NDIM), AC(NDIM), S(NDIM), A
@@ -1796,7 +1796,7 @@ module TessellationTypes
 
       Val = 0.0_RP
 
-      do j = 1, NumOfIntegrationVertices
+      do j = 1, size(obj% IntegrationVertices)
          weight = obj%IntegrationVertices(j)%weight
          temp = VectorVar(:,j)
          Val = Val + weight * temp
@@ -1816,7 +1816,7 @@ module TessellationTypes
       implicit none 
    
       type(object_type), intent(in) :: obj
-      real(kind=RP),     intent(in) :: VectorVar(NDIM, NumOfIntegrationVertices)
+      real(kind=RP),     intent(in) :: VectorVar(:,:)
       real(kind=RP),     intent(in) :: CofR(NDIM)
       real(kind=RP)                 :: Moment(NDIM)
    
@@ -1837,7 +1837,7 @@ module TessellationTypes
       A = 0.5_RP * norm2(S)
 
       Moment = 0.0_RP
-      do j = 1, NumOfIntegrationVertices
+      do j = 1, size(obj% IntegrationVertices)
          r_rel = obj%IntegrationVertices(j)%coords - CofR
          weight = obj%IntegrationVertices(j)%weight
          call vcross(r_rel, VectorVar(:,j), temp)
@@ -1868,7 +1868,7 @@ module TessellationTypes
       integer :: i, j 
       
       do i = 1, this% NumOfObjs
-         do j = 1, NumOfIntegrationVertices
+         do j = 1, this% NumOfIntegrationVertices
             this% ObjectsList(i)% IntegrationVertices(j)% Q   = 0.0_RP
             this% ObjectsList(i)% IntegrationVertices(j)% U_x = 0.0_RP
             this% ObjectsList(i)% IntegrationVertices(j)% U_y = 0.0_RP
@@ -2163,7 +2163,7 @@ module TessellationTypes
       do FSI_i = 1, this%FSINumOfMode
          do i = 1, this% NumOfObjs
             associate( obj =>  this% ObjectsList(i) )
-            do j = 1, NumOfIntegrationVertices
+            do j = 1, this% NumOfIntegrationVertices
                tmpPointForce = obj% IntegrationVertices(j)% FSIPointForce
                tmpPointModePhi = obj% IntegrationVertices(j)% FSIPointModePhi(FSI_i)
             
