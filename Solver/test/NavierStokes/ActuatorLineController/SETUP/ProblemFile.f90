@@ -433,7 +433,7 @@ End Module oscarAbl
          end subroutine UserDefinedSourceTermNS
 #endif
 
-#ifdef FLOW
+#if defined(NAVIERSTOKES) || defined(INCNS) || defined(MULTIPHASE) || defined(ACOUSTIC)
       subroutine UserDefinedIBMKinematicsNS( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
          use SMConstants
          use FluidData
