@@ -908,6 +908,12 @@ module SurfaceIntegrals
             
          case( VISCOUS_FORCE )
 
+            do i = 1, NCONS 
+               Qi(i) = GetInterpolatedValue( Q(i,:), vertex% invPhi, vertex% b, InterpolationType )
+            end do
+
+            P = pressure(Qi)
+
             if( Wallfunction ) then
 #if defined(NAVIERSTOKES) 
                T  = Temperature(Qi)
