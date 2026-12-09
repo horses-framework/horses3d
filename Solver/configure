@@ -41,6 +41,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Euler/TaylorGreenKEPEC \
             ./Euler/MLRK_FourLevels \
             ./Euler/MLRK_PartitionLevels \
+            ./Euler/MLRK_Cylinder \
             ./Euler/Cylinder_ErrorEstimation_pAdaptationRL \
             ./NavierStokes/Convergence \
             ./NavierStokes/Convergence_energy \
@@ -90,6 +91,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/LambVector \
             ./NavierStokes/LambVectorCube \
             ./NavierStokes/RotaryPeriodic \
+            ./NavierStokes/MLRK_RotaryPeriodic \
             ./IncompressibleNS/Convergence \
             ./IncompressibleNS/Kovasznay \
             ./IncompressibleNS/TaylorGreen \
@@ -108,6 +110,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Multiphase/Snell \
             ./Multiphase/MixedRK \
             ./Multiphase/MLRK_InterfaceCFL \
+            ./Multiphase/MLRK_InterfaceSolution \
             ./Multiphase/Pipe \
             ./Multiphase/Monopole_pAdaptationRL \
             ./Multiphase/ActuatorLineInterpolation \
@@ -121,7 +124,9 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./Particles/ParticleBoundaryCond \
             ./Acoustic/ManufacturedSolution \
             ./Acoustic/LambVectorTimeInterpolation \
-            ./Acoustic/LambVectorCube "
+            ./Acoustic/LambVectorCube \
+            ./Acoustic/HeterogeneousInterface \
+            ./Acoustic/PlaneWave "
 
 ##################################################
 ## 	GENERATE TUTORIALS			##
