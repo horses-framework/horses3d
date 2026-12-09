@@ -236,26 +236,20 @@ module SpatialDiscretization
 !        Local variables
 !        ---------------
 !
-         INTEGER                 :: k, eID, fID, i, j, ierr, locLevel, lID
+         INTEGER                 :: k, eID, fID, i, j, ierr, lID
          real(kind=RP)           :: sqrtRho, invMa2
          logical                 :: compute_element
 		 logical, allocatable    :: face_mask(:)
          real(kind=RP)           :: mu_smag, delta
 
-		 if (present(Level)) then
-            locLevel = Level
-         else
-            locLevel = 1
-         end if
 		 
-		 associate ( MLIter_eID => mesh % MLRK % MLIter_eID, MLIter => mesh % MLRK % MLIter , MLIter_fID => mesh % MLRK % MLIter_fID)																										   
 
 
         if (present(element_mask)) then
             call CreateFaceMask(mesh, element_mask, face_mask)
         endif
 
-!$omp parallel shared(mesh, time, locLevel) private(compute_element)
+!$omp parallel shared(mesh, time) private(compute_element)
 !
 !///////////////////////////////////////////////////
 !        1st step: Get chemical potential
@@ -267,9 +261,10 @@ module SpatialDiscretization
 !
          select case (mode)
          case (CTD_IGNORE_MODE,CTD_IMEX_EXPLICIT)
+!           MLRK halo depths: c on 4 feeds grad c on 3, lap c / mu on 2, the NS lifting on 1, QDot on 0
 !$omp do schedule(runtime) private(eID)
-            do lID = 1, MLIter(locLevel,ML_EID)
-			   eID = MLIter_eID(lID)
+            do lID = 1, mesh % levelListSize(ML_E, 4, Level)
+			   eID = mesh % levelListID(ML_E, 4, lID, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -300,7 +295,7 @@ module SpatialDiscretization
 !        Prolong Cahn-Hilliard concentration to faces
 !        --------------------------------------------
 !
-         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=locLevel)
+         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=Level, Depth_=4)
 !
 !        ----------------
 !        Update MPI Faces
@@ -308,7 +303,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCOMP, Level)
+         call mesh % UpdateMPIFacesSolution(NCOMP, Level, Depth_=4)
 !$omp end single
 #endif
 !
@@ -316,7 +311,7 @@ module SpatialDiscretization
 !        Get concentration (lifted) gradients (also prolong to faces)
 !        ------------------------------------------------------------
 !
-         call CHDiscretization % ComputeGradient(NCOMP, NCOMP, mesh, time, chGradientVariables, element_mask=element_mask, Level = locLevel)
+         call CHDiscretization % ComputeGradient(NCOMP, NCOMP, mesh, time, chGradientVariables, element_mask=element_mask, Level=Level, Depth_=3)
 !
 !        --------------------
 !        Update MPI Gradients
@@ -324,7 +319,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesGradients(NCOMP, Level)
+         call mesh % UpdateMPIFacesGradients(NCOMP, Level, Depth_=3)
 !$omp end single
 #endif
 !
@@ -334,13 +329,13 @@ module SpatialDiscretization
 !
 !        Get the concentration Laplacian (into QDot => cDot)
 
-         call ComputeLaplacian(mesh, time, element_mask, locLevel)
+         call ComputeLaplacian(mesh, time, element_mask, Level, Depth_=2)
 
          select case (mode)
          case (CTD_IGNORE_MODE, CTD_IMEX_EXPLICIT)
 !$omp do schedule(runtime) private(eID)
-            do lID = 1, MLIter(locLevel,ML_EID)
-			   eID = MLIter_eID(lID)
+            do lID = 1, mesh % levelListSize(ML_E, 2, Level)
+			   eID = mesh % levelListID(ML_E, 2, lID, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -358,8 +353,8 @@ module SpatialDiscretization
 !$omp end do         
          case (CTD_IMEX_IMPLICIT)
 !$omp do schedule(runtime) private(eID)
-            do lID = 1, MLIter(locLevel,ML_EID)
-			   eID = MLIter_eID(lID)
+            do lID = 1, mesh % levelListSize(ML_E, 0, Level)
+			   eID = mesh % levelListID(ML_E, 0, lID, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -386,7 +381,7 @@ module SpatialDiscretization
 !$omp single
          call mesh % SetStorageToEqn(MU_BC)
 !$omp end single
-         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=locLevel)
+         call mesh % ProlongSolutionToFaces(NCOMP, element_mask=element_mask, Level=Level, Depth_=2)
 !
 !        ----------------
 !        Update MPI Faces
@@ -394,7 +389,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCOMP, Level)
+         call mesh % UpdateMPIFacesSolution(NCOMP, Level, Depth_=2)
          call mesh % GatherMPIFacesSolution(NCOMP)
 !$omp end single
 #endif
@@ -457,7 +452,7 @@ module SpatialDiscretization
 !        Prolong solution to faces        
 !        -------------------------
 !
-         call mesh % ProlongSolutionToFaces(NCONS, element_mask=element_mask, Level=locLevel)
+         call mesh % ProlongSolutionToFaces(NCONS, element_mask=element_mask, Level=Level, Depth_=2)
 !
 !        ----------------
 !        Update MPI Faces
@@ -465,7 +460,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCONS, Level)
+         call mesh % UpdateMPIFacesSolution(NCONS, Level, Depth_=2)
          call mesh % GatherMPIFacesSolution(NCONS)
 !$omp end single
 #endif
@@ -475,8 +470,8 @@ module SpatialDiscretization
 !        -------------------------------------
 !
 !$omp do schedule(runtime) private(eID)
-         do lID = 1, MLIter(locLevel,ML_EID)
-		    eID = MLIter_eID(lID)
+         do lID = 1, mesh % levelListSize(ML_E, 1, Level)
+		    eID = mesh % levelListID(ML_E, 1, lID, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -498,8 +493,8 @@ module SpatialDiscretization
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-         do lID = 1, MLIter(locLevel,ML_FID)
-			fID = MLIter_fID(lID)
+         do lID = 1, mesh % levelListSize(ML_F, 1, Level)
+			fID = mesh % levelListID(ML_F, 1, lID, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = face_mask(fID)
             
@@ -532,7 +527,7 @@ module SpatialDiscretization
 !        Compute local entropy variables gradient
 !        ----------------------------------------
 !
-         call ViscousDiscretization % ComputeLocalGradients( NCONS, NCONS, mesh , time , mGradientVariables, element_mask=element_mask,  Level = locLevel)
+         call ViscousDiscretization % ComputeLocalGradients( NCONS, NCONS, mesh , time , mGradientVariables, element_mask=element_mask,  Level=Level)
 !$omp barrier
 !
 !        --------------------
@@ -550,8 +545,8 @@ module SpatialDiscretization
 !        -------------------------------------
 !
 !$omp do schedule(runtime) private(i,j,k,sqrtRho,invMa2,eID)
-		 do lID = 1, MLIter(locLevel,ML_EID)  
-		    eID = MLIter_eID(lID)
+		 do lID = 1, mesh % levelListSize(ML_E, 0, Level)  
+		    eID = mesh % levelListID(ML_E, 0, lID, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -588,7 +583,7 @@ module SpatialDiscretization
          end do
 !$omp end do
 
-         call ViscousDiscretization % LiftGradients( NCONS, NCONS, mesh , time , mGradientVariables, element_mask=element_mask)
+         call ViscousDiscretization % LiftGradients( NCONS, NCONS, mesh , time , mGradientVariables, element_mask=element_mask, Level=Level)
 
 #ifdef _HAS_MPI_
 !$omp single
@@ -609,7 +604,7 @@ module SpatialDiscretization
             call multiphase % SetStarMobility(multiphase % M0)
          end select
 
-         call ComputeNSTimeDerivative(mesh, time, element_mask, Level = locLevel)
+         call ComputeNSTimeDerivative(mesh, time, element_mask, Level=Level)
 
          call multiphase % SetStarMobility(multiphase % M0)
 
@@ -687,7 +682,6 @@ module SpatialDiscretization
 !$omp end do
          end select
 !$omp end parallel
-	  end associate
          if (present(element_mask)) deallocate(face_mask)
 !
       END SUBROUTINE ComputeTimeDerivative
@@ -713,17 +707,12 @@ module SpatialDiscretization
 !        Local variables
 !        ---------------
 !
-         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, locLevel,lID
+         integer     :: eID , i, j, k, ierr, fID, iFace, iEl,lID
          real(kind=RP) :: sqrtRho, invSqrtRho
          real(kind=RP)  :: mu_smag, delta
          real(kind=RP), dimension(NCONS)  :: Source
          logical        :: compute_element
          logical, allocatable :: face_mask(:)
-		 if (present(Level)) then
-            locLevel = Level
-         else
-            locLevel = 1
-         end if
 		 
 
          if (present(element_mask)) then
@@ -732,8 +721,8 @@ module SpatialDiscretization
 
          if ( LESModel % active) then
 !$omp do schedule(runtime) private(i,j,k,delta,mu_smag,eID)
-						do lID = 1, mesh % MLRK % MLIter(locLevel,ML_EID)
-						    eID = mesh % MLRK % MLIter_eID(lID)
+						do lID = 1, mesh % levelListSize(ML_E, 0, Level)
+						    eID = mesh % levelListID(ML_E, 0, lID, Level)
                             delta = (mesh % elements(eID) % geom % Volume / product(mesh % elements(eID) % Nxyz + 1)) ** (1.0_RP / 3.0_RP)
 							
                             do k = 0, mesh % elements(eID) % Nxyz(3) ; do j = 0, mesh % elements(eID) % Nxyz(2) ; do i = 0, mesh % elements(eID) % Nxyz(1)
@@ -752,8 +741,16 @@ module SpatialDiscretization
 !
 !        Compute viscosity at interior and boundary faces
 !        ------------------------------------------------
-         call compute_viscosity_at_faces(mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR), 2, mesh % MLRK % MLIter_fID_Interior(1:mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR)), mesh)
-         call compute_viscosity_at_faces(mesh % MLRK % MLIter(locLevel,ML_FID_BOUNDARY), 1, mesh % MLRK % MLIter_fID_Boundary(1:mesh % MLRK % MLIter(locLevel,ML_FID_BOUNDARY)), mesh)
+         if (present(Level)) then
+            call compute_viscosity_at_faces(mesh % MLRK % depth(0) % n(Level,ML_F_INTERIOR), 2, mesh % MLRK % depth(0) % fID_Interior(1:mesh % MLRK % depth(0) % n(Level,ML_F_INTERIOR)), mesh)
+         else
+            call compute_viscosity_at_faces(size(mesh % faces_interior), 2, mesh % faces_interior, mesh)
+         end if
+         if (present(Level)) then
+            call compute_viscosity_at_faces(mesh % MLRK % depth(0) % n(Level,ML_F_BOUNDARY), 1, mesh % MLRK % depth(0) % fID_Boundary(1:mesh % MLRK % depth(0) % n(Level,ML_F_BOUNDARY)), mesh)
+         else
+            call compute_viscosity_at_faces(size(mesh % faces_boundary), 1, mesh % faces_boundary, mesh)
+         end if
 				  
 !
 !        ****************
@@ -761,8 +758,8 @@ module SpatialDiscretization
 !        ****************
 !
 !$omp do schedule(runtime) private(eID)
-		 do lID = 1, mesh % MLRK % MLIter(locLevel,ML_EID)
-		    eID = mesh % MLRK % MLIter_eID(lID)
+		 do lID = 1, mesh % levelListSize(ML_E, 0, Level)
+		    eID = mesh % levelListID(ML_E, 0, lID, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -779,8 +776,8 @@ module SpatialDiscretization
 !        ******************************************
 !
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR)
-		    fID = mesh % MLRK % MLIter_fID_Interior(iFace)
+         do iFace = 1, mesh % levelListSize(ML_F_INTERIOR, 0, Level)
+		    fID = mesh % levelListID(ML_F_INTERIOR, 0, iFace, Level)
 		    compute_element = .true.
 			if (present(element_mask)) compute_element = face_mask(fID)
      
@@ -791,8 +788,8 @@ module SpatialDiscretization
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FID_BOUNDARY)
-		    fID = mesh % MLRK % MLIter_fID_Boundary(iFace)
+         do iFace = 1, mesh % levelListSize(ML_F_BOUNDARY, 0, Level)
+		    fID = mesh % levelListID(ML_F_BOUNDARY, 0, iFace, Level)
 		    compute_element = .true.
 			if (present(element_mask)) compute_element = face_mask(fID)
      
@@ -808,8 +805,8 @@ module SpatialDiscretization
 !        *************************************************************************************
 ! 
 !$omp do schedule(runtime) private(i,j,k,eID,sqrtRho,invSqrtRho)
-         do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EID_SEQ)
-            eID = mesh % MLRK % MLIter_eID_Seq(iEl)
+         do iEl = 1, mesh % levelListSize(ML_E_SEQ, 0, Level)
+            eID = mesh % levelListID(ML_E_SEQ, 0, iEl, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -850,15 +847,19 @@ module SpatialDiscretization
 !
 !           Compute viscosity at MPI faces
 !           ------------------------------
-            call compute_viscosity_at_faces(mesh % MLRK % MLIter(locLevel,ML_FID_MPI), 2, mesh % MLRK % MLIter_fID_MPI(1:mesh % MLRK % MLIter(locLevel,ML_FID_MPI)), mesh)
+            if (present(Level)) then
+               call compute_viscosity_at_faces(mesh % MLRK % depth(0) % n(Level,ML_F_MPI), 2, mesh % MLRK % depth(0) % fID_MPI(1:mesh % MLRK % depth(0) % n(Level,ML_F_MPI)), mesh)
+            else
+               call compute_viscosity_at_faces(size(mesh % faces_mpi), 2, mesh % faces_mpi, mesh)
+            end if
 !
 !           **************************************
 !           Compute Riemann solver of shared faces
 !           **************************************
 !
 !$omp do schedule(runtime) private(fID)
-            do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FID_MPI)
-               fID = mesh % MLRK % MLIter_fID_MPI(iFace)
+            do iFace = 1, mesh % levelListSize(ML_F_MPI, 0, Level)
+               fID = mesh % levelListID(ML_F_MPI, 0, iFace, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = face_mask(fID)
                
@@ -873,8 +874,8 @@ module SpatialDiscretization
 !           ***********************************************************
 ! 
 !$omp do schedule(runtime) private(i,j,k, eID, sqrtRho, invSqrtRho)
-            do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EID_MPI)
-               eID = mesh % MLRK % MLIter_eID_MPI(iEl)
+            do iEl = 1, mesh % levelListSize(ML_E_MPI, 0, Level)
+               eID = mesh % levelListID(ML_E_MPI, 0, iEl, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -913,8 +914,8 @@ module SpatialDiscretization
 !           Add source term
 !           ***************
 !$omp do schedule(runtime) private(i,j,k, InvSqrtRho, eID)
-            do lID = 1, mesh % MLRK % MLIter(locLevel,ML_EID)
-			   eID = mesh % MLRK % MLIter_eID(lID)
+            do lID = 1, mesh % levelListSize(ML_E, 0, Level)
+			   eID = mesh % levelListID(ML_E, 0, lID, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                
@@ -933,13 +934,13 @@ module SpatialDiscretization
 
 !for the sponge, loops are in the internal subroutine as values are precalculated
 !The scale with sqrtRho is done in the subroutines, not done againg here
-         call addSourceSponge(sponge,mesh,Level=locLevel)
-         call ForcesFarm(farm, mesh, t, Level=locLevel)
+         call addSourceSponge(sponge,mesh,Level=Level)
+         call ForcesFarm(farm, mesh, t, Level=Level)
 
 ! Add all the source terms
 !$omp do schedule(runtime) private(i,j,k, Source, eID)
-         do lID = 1, mesh % MLRK % MLIter(locLevel,ML_EID)
-		    eID = mesh % MLRK % MLIter_eID(lID)
+         do lID = 1, mesh % levelListSize(ML_E, 0, Level)
+		    eID = mesh % levelListID(ML_E, 0, lID, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -959,8 +960,8 @@ module SpatialDiscretization
          if( mesh% IBM% active ) then
             if( .not. mesh% IBM% semiImplicit ) then 
 !$omp do schedule(runtime) private(i,j,k,Source, eID)
-                  do lID = 1, mesh % MLRK % MLIter(locLevel,ML_EID)
-					 eID = mesh % MLRK % MLIter_eID(lID)
+                  do lID = 1, mesh % levelListSize(ML_E, 0, Level)
+					 eID = mesh % levelListID(ML_E, 0, lID, Level)
                      compute_element = .true.
                      if (present(element_mask)) compute_element = element_mask(eID)
                      
@@ -1380,18 +1381,19 @@ module SpatialDiscretization
 !
 !////////////////////////////////////////////////////////////////////////////////////////
 !
-      subroutine ComputeLaplacian( mesh , t, element_mask, Level)
+      subroutine ComputeLaplacian( mesh , t, element_mask, Level, Depth_)
          implicit none
          type(HexMesh)              :: mesh
          real(kind=RP)              :: t
          logical, intent(in), optional   :: element_mask(:)
 		 integer, intent(in), optional   :: Level
+         integer, intent(in), optional   :: Depth_   ! MLRK halo depth of the elements (default 0)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, lID, locLevel
+         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, lID, Depth
          logical     :: compute_element
          logical, allocatable :: face_mask(:)
 
@@ -1399,11 +1401,8 @@ module SpatialDiscretization
             call CreateFaceMask(mesh, element_mask, face_mask)
          endif 
 
-         if (present(Level)) then
-            locLevel = Level
-         else
-            locLevel = 1 
-         end if
+         Depth = 0
+         if (present(Depth_)) Depth = Depth_
 		 
 !
 !        ****************
@@ -1411,8 +1410,8 @@ module SpatialDiscretization
 !        ****************
 !
 !$omp do schedule(runtime) private(eID)
-		 do lID = 1, mesh % MLRK % MLIter(locLevel,ML_EID)
-		    eID = mesh % MLRK % MLIter_eID(lID)
+		 do lID = 1, mesh % levelListSize(ML_E, Depth, Level)
+		    eID = mesh % levelListID(ML_E, Depth, lID, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -1427,8 +1426,8 @@ module SpatialDiscretization
 !        ******************************************
 !
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR)
-            fID = mesh % MLRK % MLIter_fID_Interior(iFace)
+         do iFace = 1, mesh % levelListSize(ML_F_INTERIOR, Depth, Level)
+            fID = mesh % levelListID(ML_F_INTERIOR, Depth, iFace, Level)
 			compute_element = .true.
             if (present(element_mask)) compute_element = face_mask(fID)
             
@@ -1439,8 +1438,8 @@ module SpatialDiscretization
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FID_BOUNDARY)
-            fID = mesh % MLRK % MLIter_fID_Boundary(iFace)
+         do iFace = 1, mesh % levelListSize(ML_F_BOUNDARY, Depth, Level)
+            fID = mesh % levelListID(ML_F_BOUNDARY, Depth, iFace, Level)
 			compute_element = .true.
             if (present(element_mask)) compute_element = face_mask(fID)
             
@@ -1455,8 +1454,8 @@ module SpatialDiscretization
 !        ***************************************************************
 ! 
 !$omp do schedule(runtime) private(i,j,k,eID)
-         do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EID_SEQ)
-            eID = mesh % MLRK % MLIter_eID_Seq(iEl)
+         do iEl = 1, mesh % levelListSize(ML_E_SEQ, Depth, Level)
+            eID = mesh % levelListID(ML_E_SEQ, Depth, iEl, Level)
             compute_element = .true.
             if (present(element_mask)) compute_element = element_mask(eID)
             
@@ -1486,8 +1485,8 @@ module SpatialDiscretization
 !           **************************************
 !
 !$omp do schedule(runtime) private(fID)
-            do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FID_MPI)
-               fID = mesh % MLRK % MLIter_fID_MPI(iFace)
+            do iFace = 1, mesh % levelListSize(ML_F_MPI, Depth, Level)
+               fID = mesh % levelListID(ML_F_MPI, Depth, iFace, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = face_mask(fID)
                
@@ -1502,8 +1501,8 @@ module SpatialDiscretization
 !           ***********************************************************
 ! 
 !$omp do schedule(runtime) private(i,j,k,eID)
-            do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EID_MPI)
-               eID = mesh % MLRK % MLIter_eID_MPI(iEl)
+            do iEl = 1, mesh % levelListSize(ML_E_MPI, Depth, Level)
+               eID = mesh % levelListID(ML_E_MPI, Depth, iEl, Level)
                compute_element = .true.
                if (present(element_mask)) compute_element = element_mask(eID)
                

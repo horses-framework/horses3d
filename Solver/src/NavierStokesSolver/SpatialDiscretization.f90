@@ -275,7 +275,7 @@ module SpatialDiscretization
 !
 !$omp parallel shared(mesh, time, Level)
 		 if (present(Level)) then
-			call mesh % ProlongSolutionToFaces(NCONS, HO_Elements=HO_Elements, Level=Level)
+			call mesh % ProlongSolutionToFaces(NCONS, HO_Elements=HO_Elements, Level=Level, Depth_=2)   ! BR1 of the depth-1 elements reads the traces of their neighbours
 		 else 
 			call mesh % ProlongSolutionToFaces(NCONS, HO_Elements)
 		 end if 
@@ -285,7 +285,7 @@ module SpatialDiscretization
          if (HOElements) then
             call RotateRotaryFacesSolution(mesh, mesh % HO_Elements)
          elseif (present(Level)) then
-            call RotateRotaryFacesSolution(mesh, mesh % MLRK % MLIter_eIDN(1:mesh % MLRK % MLIter(Level,ML_EIDN)))
+            call RotateRotaryFacesSolution(mesh, mesh % MLRK % depth(2) % eID(1:mesh % MLRK % depth(2) % n(Level,ML_E)))
          else
             call RotateRotaryFacesSolution(mesh)
          end if
@@ -295,7 +295,7 @@ module SpatialDiscretization
 !
 #ifdef _HAS_MPI_
 !$omp single
-         call mesh % UpdateMPIFacesSolution(NCONS, Level)
+         call mesh % UpdateMPIFacesSolution(NCONS, Level, Depth_=2)
 !$omp end single
 #endif
 !
@@ -731,14 +731,7 @@ module SpatialDiscretization
          end if
 		 
 		 associate ( MLRK => mesh % MLRK)
-	     associate ( MLIter_eID      => MLRK % MLIter_eID, &
-                     MLIter          => MLRK % MLIter,      &
-                     MLIter_eID_Seq  => MLRK % MLIter_eID_Seq, &
-                     MLIter_eID_MPI  => MLRK % MLIter_eID_MPI,  &
-					 MLIter_fID      => MLRK % MLIter_fID,  &
-					 MLIter_fID_Interior => MLRK %  MLIter_fID_Interior, &
-					 MLIter_fID_Boundary => MLRK %  MLIter_fID_Boundary, & 
-					 MLIter_fID_MPI      => MLRK %  MLIter_fID_MPI )
+	     associate ( depth => MLRK % depth )
 !
 !        ***********************************************
 !        Compute the viscosity at the elements and faces
@@ -746,8 +739,8 @@ module SpatialDiscretization
 !
          if (flowIsNavierStokes) then
 !$omp do schedule(runtime) private(i,j,k,eID)
-            do lID = 1, MLIter(locLevel,ML_EID)
-			   eID = MLIter_eID(lID)
+            do lID = 1, depth(0) % n(locLevel,ML_E)
+			   eID = depth(0) % eID(lID)
                associate(e => mesh % elements(eID))
                do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                   call get_laminar_mu_kappa(e % storage % Q(:,i,j,k), e % storage % mu_NS(1,i,j,k), e % storage % mu_NS(2,i,j,k))
@@ -760,8 +753,8 @@ module SpatialDiscretization
 
          if ( LESModel % active) then
 !$omp do schedule(runtime) private(i,j,k,delta,mu_smag,eID)
-            do lID = 1, MLIter(locLevel,ML_EID)
-			   eID = MLIter_eID(lID)
+            do lID = 1, depth(0) % n(locLevel,ML_E)
+			   eID = depth(0) % eID(lID)
                associate(e => mesh % elements(eID))
                delta = (e % geom % Volume / product(e % Nxyz + 1)) ** (1.0_RP / 3.0_RP)
                do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
@@ -783,16 +776,16 @@ module SpatialDiscretization
 !
 !        Compute viscosity at interior and boundary faces
 !        ------------------------------------------------
-         call compute_viscosity_at_faces(MLIter(locLevel,ML_FID_INTERIOR), 2, MLIter_fID_Interior(1:MLIter(locLevel,ML_FID_INTERIOR)), mesh)
-         call compute_viscosity_at_faces(MLIter(locLevel,ML_FID_BOUNDARY), 1, MLIter_fID_Boundary(1:MLIter(locLevel,ML_FID_BOUNDARY)), mesh)
+         call compute_viscosity_at_faces(depth(0) % n(locLevel,ML_F_INTERIOR), 2, depth(0) % fID_Interior(1:depth(0) % n(locLevel,ML_F_INTERIOR)), mesh)
+         call compute_viscosity_at_faces(depth(0) % n(locLevel,ML_F_BOUNDARY), 1, depth(0) % fID_Boundary(1:depth(0) % n(locLevel,ML_F_BOUNDARY)), mesh)
 !
 !        ****************
 !        Volume integrals
 !        ****************
 !
 !$omp do schedule(runtime) private(eID)
-         do lID = 1, MLIter(locLevel,ML_EID)
-			eID = MLIter_eID(lID)
+         do lID = 1, depth(0) % n(locLevel,ML_E)
+			eID = depth(0) % eID(lID)
             call TimeDerivative_VolumetricContribution( mesh, mesh % elements(eID) , t)
          end do
 !$omp end do
@@ -810,17 +803,17 @@ module SpatialDiscretization
 !        ******************************************
 !
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, MLIter(locLevel,ML_FID_INTERIOR)
-            fID = MLIter_fID_Interior(iFace)
+         do iFace = 1, depth(0) % n(locLevel,ML_F_INTERIOR)
+            fID = depth(0) % fID_Interior(iFace)
             call computeElementInterfaceFlux(mesh % faces(fID))
          end do
 !$omp end do nowait
 
-         call RotateBackRotaryFacesFlux(mesh, MLIter(locLevel,ML_FID_INTERIOR), MLIter_fID_Interior(1:MLIter(locLevel,ML_FID_INTERIOR)))
+         call RotateBackRotaryFacesFlux(mesh, depth(0) % n(locLevel,ML_F_INTERIOR), depth(0) % fID_Interior(1:depth(0) % n(locLevel,ML_F_INTERIOR)))
 
 !$omp do schedule(runtime) private(fID)
-         do iFace = 1, MLIter(locLevel,ML_FID_BOUNDARY)
-            fID = MLIter_fID_Boundary(iFace)
+         do iFace = 1, depth(0) % n(locLevel,ML_F_BOUNDARY)
+            fID = depth(0) % fID_Boundary(iFace)
             call computeBoundaryFlux(mesh % faces(fID), t, mesh)
          end do
 !$omp end do
@@ -830,8 +823,8 @@ module SpatialDiscretization
 !        ***************************************************************
 !
 !$omp do schedule(runtime) private(i,j,k,eID)
-         do iEl = 1, MLIter(locLevel,ML_EID_SEQ)
-            eID = MLIter_eID_Seq(iEl)
+         do iEl = 1, depth(0) % n(locLevel,ML_E_SEQ)
+            eID = depth(0) % eID_Seq(iEl)
             associate(e => mesh % elements(eID))
             call TimeDerivative_FacesContribution(e, t, mesh)
 
@@ -863,7 +856,7 @@ module SpatialDiscretization
 !
 !           Compute viscosity at MPI faces
 !           ------------------------------
-            call compute_viscosity_at_faces(MLIter(locLevel,ML_FID_MPI), 2, MLIter_fID_MPI(1:MLIter(locLevel,ML_FID_MPI)), mesh)
+            call compute_viscosity_at_faces(depth(0) % n(locLevel,ML_F_MPI), 2, depth(0) % fID_MPI(1:depth(0) % n(locLevel,ML_F_MPI)), mesh)
 
 !$omp single
             if ( flowIsNavierStokes ) then
@@ -879,8 +872,8 @@ module SpatialDiscretization
 !           **************************************
 !
 !$omp do schedule(runtime) private(fID)
-            do iFace = 1, MLIter(locLevel,ML_FID_MPI)
-               fID = MLIter_fID_MPI(iFace)
+            do iFace = 1, depth(0) % n(locLevel,ML_F_MPI)
+               fID = depth(0) % fID_MPI(iFace)
                call computeMPIFaceFlux(mesh % faces(fID))
             end do
 !$omp end do
@@ -890,8 +883,8 @@ module SpatialDiscretization
 !           ***********************************************************
 !
 !$omp do schedule(runtime) private(i,j,k,eID)
-            do iEl = 1, MLIter(locLevel,ML_EID_MPI)
-               eID = MLIter_eID_MPI(iEl)
+            do iEl = 1, depth(0) % n(locLevel,ML_E_MPI)
+               eID = depth(0) % eID_MPI(iEl)
                associate(e => mesh % elements(eID))
                call TimeDerivative_FacesContribution(e, t, mesh)
 
@@ -920,8 +913,8 @@ module SpatialDiscretization
 !           Add physical source term
 !           ************************
 !$omp do schedule(runtime) private(i,j,k,eID)
-            do lID = 1, MLIter(locLevel,ML_EID)
-			   eID = MLIter_eID(lID)
+            do lID = 1, depth(0) % n(locLevel,ML_E)
+			   eID = depth(0) % eID(lID)
                associate ( e => mesh % elements(eID) )
                do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                ! All terms are calculated indepentenly and overwritten in case one gauss point has more than one contribution
@@ -939,8 +932,8 @@ module SpatialDiscretization
 !           ********************
             if ( particles % active ) then
 !$omp do schedule(runtime) private(eID)
-               do lID = 1, MLIter(locLevel,ML_EID)
-				  eID = MLIter_eID(lID)
+               do lID = 1, depth(0) % n(locLevel,ML_E)
+				  eID = depth(0) % eID(lID)
                   associate ( e => mesh % elements(eID) )
                      e % storage % S_NSP = 0.0_RP
                   end associate
@@ -974,8 +967,8 @@ module SpatialDiscretization
                end do
 !$omp end do
 !$omp do schedule(runtime) private(eID)
-               do lID = 1, MLIter(locLevel,ML_EID)
-				  eID = MLIter_eID(lID)
+               do lID = 1, depth(0) % n(locLevel,ML_E)
+				  eID = depth(0) % eID(lID)
                   associate ( e => mesh % elements(eID) )
                      e % storage % S_NS = e % storage % S_NS + e % storage % S_NSP
                   end associate
@@ -988,8 +981,8 @@ module SpatialDiscretization
 !        Now add the source term
 !        ***********************
 !$omp do schedule(runtime) private(i,j,k,eID)
-		 do lID = 1, MLIter(locLevel,ML_EID)
-		    eID = MLIter_eID(lID)
+		 do lID = 1, depth(0) % n(locLevel,ML_E)
+		    eID = depth(0) % eID(lID)
             associate ( e => mesh % elements(eID) )
             do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                e % storage % QDot(:,i,j,k) = e % storage % QDot(:,i,j,k) + e % storage % S_NS(:,i,j,k)
@@ -1004,8 +997,8 @@ module SpatialDiscretization
          if( mesh% IBM% active .AND. .NOT. mesh% HO_IBM ) then
             if( .not. mesh% IBM% semiImplicit ) then 
 !$omp do schedule(runtime) private(i,j,k,Source,eID)
-               do lID = 1, MLIter(locLevel,ML_EID)
-                  eID = MLIter_eID(lID)
+               do lID = 1, depth(0) % n(locLevel,ML_E)
+                  eID = depth(0) % eID(lID)
                   associate ( e => mesh % elements(eID) ) 
                   do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                      Source = 0.0_RP 
