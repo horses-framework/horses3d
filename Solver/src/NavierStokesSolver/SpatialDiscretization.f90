@@ -687,8 +687,7 @@ module SpatialDiscretization
 !$omp end single
 !$omp do schedule(runtime) private(i,j,k,TurbulentSource)
                   do iP = 1, mesh% IBM% NumOfForcingPoints
-                     associate( e    => mesh% elements(mesh% IBM% ImagePoints(iP)% element_index), &
-                                e_in => mesh% elements(mesh% IBM% ImagePoints(iP)% element_in)     )
+                     associate( e => mesh% elements(mesh% IBM% ImagePoints(iP)% element_index) )
                      i = mesh% IBM% ImagePoints(iP)% local_position(1)
                      j = mesh% IBM% ImagePoints(iP)% local_position(2)
                      k = mesh% IBM% ImagePoints(iP)% local_position(3)
@@ -1026,8 +1025,7 @@ module SpatialDiscretization
 !$omp end single
 !$omp do schedule(runtime) private(i,j,k,TurbulentSource)
                   do iP = 1, mesh% IBM% NumOfForcingPoints
-                     associate( e    => mesh% elements(mesh% IBM% ImagePoints(iP)% element_index), &
-                                e_in => mesh% elements(mesh% IBM% ImagePoints(iP)% element_in)     )
+                     associate( e => mesh% elements(mesh% IBM% ImagePoints(iP)% element_index) )
                      i = mesh% IBM% ImagePoints(iP)% local_position(1)
                      j = mesh% IBM% ImagePoints(iP)% local_position(2)
                      k = mesh% IBM% ImagePoints(iP)% local_position(3)
@@ -1354,8 +1352,7 @@ module SpatialDiscretization
 
 !$omp do schedule(runtime) private(i,j,k,TurbulentSource)
                   do iP = 1, mesh% IBM% NumOfForcingPoints
-                     associate( e    => mesh% elements(mesh% IBM% ImagePoints(iP)% element_index), &
-                                 e_in => mesh% elements(mesh% IBM% ImagePoints(iP)% element_in)     )
+                     associate( e => mesh% elements(mesh% IBM% ImagePoints(iP)% element_index) )
                      i = mesh% IBM% ImagePoints(iP)% local_position(1)
                      j = mesh% IBM% ImagePoints(iP)% local_position(2)
                      k = mesh% IBM% ImagePoints(iP)% local_position(3)
