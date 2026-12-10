@@ -10,6 +10,9 @@
 !      written to mms_l2_error.dat:
 !         nelems, P, NDOF, volume, L2_total, L2 of each variable, t_final
 !      Errors are normalised by the mesh volume (integral of 1).
+!      With MMS_HISTORY_EVERY=K (K > 0) in the environment, the L2 error is
+!      also appended to mms_history.dat every K time steps, from t = 0:
+!         step, t, L2_total, L2 of each variable
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -223,6 +226,79 @@ module ProblemFileFunctions
    end interface
 
 end module ProblemFileFunctions
+#ifdef @MACRO@
+!
+!////////////////////////////////////////////////////////////////////////
+!
+module MMS_ErrorsModule
+   implicit none
+   private
+   public MMS_Errors
+
+contains
+
+   subroutine MMS_Errors(mesh, time, thermodynamics_, dimensionless_, refValues_, &
+#ifdef CAHNHILLIARD
+                         multiphase_, &
+#endif
+                         vol, sq, NDOF)
+!
+!     Volume integral of the squared error per variable, with the quadrature
+!     of the discretization nodes, the volume (integral of 1) and the number
+!     of nodes. Rank-local: sequential only.
+!
+      use SMConstants
+      use HexMeshClass
+      use PhysicsStorage
+      use FluidData
+      use NodalStorageClass, only: GAUSS
+      use GaussQuadrature,   only: GaussLegendreNodesAndWeights, LegendreLobattoNodesAndWeights
+      implicit none
+      class(HexMesh),         intent(in)  :: mesh
+      real(kind=RP),          intent(in)  :: time
+      type(Thermodynamics_t), intent(in)  :: thermodynamics_
+      type(Dimensionless_t),  intent(in)  :: dimensionless_
+      type(RefValues_t),      intent(in)  :: refValues_
+#ifdef CAHNHILLIARD
+      type(Multiphase_t),     intent(in)  :: multiphase_
+#endif
+      real(kind=RP),          intent(out) :: vol
+      real(kind=RP),          intent(out) :: sq(NCONS)
+      integer,                intent(out) :: NDOF
+      integer       :: eID, i, j, k
+      real(kind=RP) :: Qex(NCONS), wq
+      real(kind=RP) :: xi(0:24), w(0:24,3)
+
+      vol  = 0.0_RP
+      sq   = 0.0_RP
+      NDOF = 0
+      do eID = 1, size(mesh % elements)
+         associate( e => mesh % elements(eID) )
+         if ( minval(e % Nxyz) < 1 .or. maxval(e % Nxyz) > 24 ) error stop "MMS: polynomial order must be 1 to 24"
+         NDOF = NDOF + product(e % Nxyz + 1)
+         do i = 1, 3
+            if ( mesh % nodeType == GAUSS ) then
+               call GaussLegendreNodesAndWeights(e % Nxyz(i), xi(0:e % Nxyz(i)), w(0:e % Nxyz(i),i))
+            else
+               call LegendreLobattoNodesAndWeights(e % Nxyz(i), xi(0:e % Nxyz(i)), w(0:e % Nxyz(i),i))
+            end if
+         end do
+         do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
+            call MMS_State(e % geom % x(:,i,j,k), time, thermodynamics_, dimensionless_, refValues_, &
+#ifdef CAHNHILLIARD
+                           multiphase_, &
+#endif
+                           Qex)
+            wq  = w(i,1) * w(j,2) * w(k,3) * e % geom % jacobian(i,j,k)
+            vol = vol + wq
+            sq  = sq + wq * (Qex - e % storage % Q(:,i,j,k))**2
+         end do ; end do ; end do
+         end associate
+      end do
+   end subroutine MMS_Errors
+
+end module MMS_ErrorsModule
+#endif
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -370,6 +446,9 @@ end module ProblemFileFunctions
             use MonitorsClass
             use fluiddata
             use physicsstorage
+#ifdef @MACRO@
+            use MMS_ErrorsModule
+#endif
             IMPLICIT NONE
             CLASS(HexMesh)               :: mesh
             REAL(KIND=RP)                :: time
@@ -382,6 +461,36 @@ end module ProblemFileFunctions
 #endif
 #ifdef CAHNHILLIARD
             type(Multiphase_t),     intent(in)    :: multiphase_
+#endif
+#ifdef @MACRO@
+            integer, save     :: every = -1, steps = 0
+            integer           :: i, fid, NDOF, stat
+            real(kind=RP)     :: vol, sq(NCONS)
+            character(len=32) :: env
+!
+!           Called before every time step: steps is the number of steps taken.
+!           Off unless MMS_HISTORY_EVERY is a positive integer.
+!
+            if ( every < 0 ) then
+               every = 0
+               call get_environment_variable("MMS_HISTORY_EVERY", env, status=stat)
+               if ( stat == 0 ) read(env, *, iostat=stat) every
+               if ( stat /= 0 ) every = 0
+            end if
+            if ( every <= 0 ) return
+
+            if ( mod(steps, every) == 0 ) then
+               call MMS_Errors(mesh, time, thermodynamics_, dimensionless_, refValues_, &
+#ifdef CAHNHILLIARD
+                               multiphase_, &
+#endif
+                               vol, sq, NDOF)
+               open(newunit=fid, file="mms_history.dat", position="append", action="write")
+               write(fid, '(I10, *(A, ES24.16E3))') steps, ', ', time, ', ', sqrt(sum(sq) / vol), &
+                                                    (', ', sqrt(sq(i) / vol), i = 1, NCONS)
+               close(fid)
+            end if
+            steps = steps + 1
 #endif
          END SUBROUTINE UserDefinedPeriodicOperation
 !
@@ -448,8 +557,9 @@ end module ProblemFileFunctions
             use PhysicsStorage
             use FluidData
             use MonitorsClass
-            use NodalStorageClass, only: GAUSS
-            use GaussQuadrature,   only: GaussLegendreNodesAndWeights, LegendreLobattoNodesAndWeights
+#ifdef @MACRO@
+            use MMS_ErrorsModule
+#endif
             IMPLICIT NONE
             CLASS(HexMesh)                        :: mesh
             REAL(KIND=RP)                         :: time
@@ -467,39 +577,14 @@ end module ProblemFileFunctions
             real(kind=RP),          intent(in)    :: elapsedTime
             real(kind=RP),          intent(in)    :: CPUTime
 #ifdef @MACRO@
-            integer       :: eID, i, j, k, fid, NDOF
-            real(kind=RP) :: Qex(NCONS), wq, vol, sq(NCONS)
-            real(kind=RP) :: xi(0:24), w(0:24,3)
-!
-!           Volume integral of the squared error per variable, with the
-!           quadrature of the discretization nodes. Rank-local: sequential only.
-!
-            vol  = 0.0_RP
-            sq   = 0.0_RP
-            NDOF = 0
-            do eID = 1, size(mesh % elements)
-               associate( e => mesh % elements(eID) )
-               if ( minval(e % Nxyz) < 1 .or. maxval(e % Nxyz) > 24 ) error stop "MMS: polynomial order must be 1 to 24"
-               NDOF = NDOF + product(e % Nxyz + 1)
-               do i = 1, 3
-                  if ( mesh % nodeType == GAUSS ) then
-                     call GaussLegendreNodesAndWeights(e % Nxyz(i), xi(0:e % Nxyz(i)), w(0:e % Nxyz(i),i))
-                  else
-                     call LegendreLobattoNodesAndWeights(e % Nxyz(i), xi(0:e % Nxyz(i)), w(0:e % Nxyz(i),i))
-                  end if
-               end do
-               do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
-                  call MMS_State(e % geom % x(:,i,j,k), time, thermodynamics_, dimensionless_, refValues_, &
+            integer       :: i, fid, NDOF
+            real(kind=RP) :: vol, sq(NCONS)
+
+            call MMS_Errors(mesh, time, thermodynamics_, dimensionless_, refValues_, &
 #ifdef CAHNHILLIARD
-                                 multiphase_, &
+                            multiphase_, &
 #endif
-                                 Qex)
-                  wq  = w(i,1) * w(j,2) * w(k,3) * e % geom % jacobian(i,j,k)
-                  vol = vol + wq
-                  sq  = sq + wq * (Qex - e % storage % Q(:,i,j,k))**2
-               end do ; end do ; end do
-               end associate
-            end do
+                            vol, sq, NDOF)
 
             print *, "MMS volume         : ", vol
             print *, "MMS L2 error total : ", sqrt(sum(sq) / vol)

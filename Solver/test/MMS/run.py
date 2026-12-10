@@ -26,6 +26,12 @@ more than a relative 1e-3 from the row of the same mesh and P in
 <case>/reference.csv, or if a run of the default sweep has no row there. Other
 runs, and runs with --set, are not compared. --write-reference writes the errors
 of the default sweep, run with the committed control file, to <case>/reference.csv.
+
+--history K also writes the L2 error every K time steps, and at the final time, to
+<case>/CONTROL/N<N>_P<P>.history.csv (step, t, L2 errors), and runs again the
+pairs already in errors.csv. plot.py CASE --history draws these errors against
+time and the orders between consecutive meshes, which settle once the runs are in
+the asymptotic regime.
 The problem file is built with the HORSES3D build settings taken from the
 environment (e.g. COMPILER=gfortran ENABLE_THREADS=NO) and Solver/make.inc.
 Only one run.py at a time can work on a case, since its runs share files.
@@ -119,8 +125,9 @@ def value(lines, key):
     return None
 
 
-def run(case_dir, binary, lines, N, P, dt, t_final, keep):
-    """Run one case and return [NDOF, volume, L2 total, L2 per variable...], or why it failed."""
+def run(case_dir, binary, lines, N, P, dt, t_final, keep, history=None):
+    """Run one case and return [NDOF, volume, L2 total, L2 per variable...], or why it failed.
+    With history = K, the L2 error every K time steps goes to CONTROL/N<N>_P<P>.history.csv."""
     name = f"N{N}_P{P}"
     for d in ("CONTROL", "RESULTS", "MESH"):        # MU writes the boundary mesh to ./MESH
         (case_dir / d).mkdir(exist_ok=True)
@@ -131,9 +138,16 @@ def run(case_dir, binary, lines, N, P, dt, t_final, keep):
     (case_dir / "CONTROL" / f"{name}.control").write_text(text)
 
     dat = case_dir / "mms_l2_error.dat"
-    dat.unlink(missing_ok=True)
+    history_dat = case_dir / "mms_history.dat"           # written by the problem file with MMS_HISTORY_EVERY
+    history_csv = case_dir / "CONTROL" / f"{name}.history.csv"
+    for f in (dat, history_dat, history_csv):
+        f.unlink(missing_ok=True)
+    env = {k: v for k, v in os.environ.items() if k != "MMS_HISTORY_EVERY"}
+    if history:
+        env["MMS_HISTORY_EVERY"] = str(history)
     with open(case_dir / "CONTROL" / f"{name}.log", "w") as log:
-        rc = subprocess.run([str(binary), f"CONTROL/{name}.control"], cwd=case_dir, stdout=log, stderr=subprocess.STDOUT).returncode
+        rc = subprocess.run([str(binary), f"CONTROL/{name}.control"], cwd=case_dir, env=env,
+                            stdout=log, stderr=subprocess.STDOUT).returncode
     if not keep:
         for f in (case_dir / "RESULTS").glob(f"{name}*"):
             f.unlink()
@@ -141,6 +155,10 @@ def run(case_dir, binary, lines, N, P, dt, t_final, keep):
         # nelems, P, NDOF, volume, total, each variable, time
         v = [float(s) for s in dat.read_text().split(",")]
     except (OSError, ValueError):
+        v = None
+    if history:
+        write_history(history_dat, history_csv, case_dir.name, v, dt)
+    if v is None:
         return f"return code {rc}, no mms_l2_error.dat"
     why = [text for bad, text in [(rc != 0, f"return code {rc}"),
                                   (not all(map(math.isfinite, v)), "error not finite"),
@@ -148,6 +166,24 @@ def run(case_dir, binary, lines, N, P, dt, t_final, keep):
                                   (abs(v[3] - VOLUME) > 1e-8, f"volume {v[3]:.10g}"),
                                   (abs(v[-1] - t_final) > 0.5 * dt, f"final time {v[-1]:g}, expected {t_final:g}")] if bad]
     return ", ".join(why) if why else [int(v[2])] + v[3:-1]
+
+
+def write_history(history_dat, history_csv, case, final, dt):
+    """The errors of mms_history.dat (step, t, L2 total, L2 of each variable), and the final
+    ones if the run wrote them, to history_csv. Kept also when the run fails."""
+    rows = []
+    if history_dat.exists():
+        for line in history_dat.read_text().splitlines():
+            if line.strip():
+                step, *values = line.split(",")
+                rows.append([int(step)] + [float(x) for x in values])
+        history_dat.unlink()
+    if final:
+        rows.append([math.ceil(final[-1] / dt - 1e-6), final[-1]] + final[4:-1])
+    with open(history_csv, "w") as f:
+        f.write(",".join(["step", "t", "L2_total"] + [f"L2_{v}" for v in generate.CASES[case][2]]) + "\n")
+        for r in rows:
+            f.write(",".join(map(repr, r)) + "\n")
 
 
 def read_rows(path, header, strict=False):
@@ -262,6 +298,9 @@ def main():
     ap.add_argument("--check", action="store_true", help=f"also fail on a difference above {RTOL:g} with reference.csv")
     ap.add_argument("--force", action="store_true", help="run again the pairs already in errors.csv for this build")
     ap.add_argument("--keep", action="store_true", help="keep the solution files")
+    ap.add_argument("--history", type=int, metavar="K",
+                    help="also write the L2 error every K time steps to <case>/CONTROL/N<N>_P<P>.history.csv "
+                         "(plot.py CASE --history); runs again the pairs already in errors.csv")
     ap.add_argument("--merge", nargs="+", type=Path, metavar="CSV",
                     help="do not run: merge the rows of the last build of these errors.csv files (e.g. of parallel jobs) "
                          "into <case>/errors.csv and report")
@@ -275,6 +314,8 @@ def main():
     overrides = [tuple(s.strip() for s in pair.split("=", 1)) for item in args.set for pair in item.split(";") if pair.strip()]
     if any(len(o) != 2 for o in overrides):
         sys.exit("--set expects KEY=VALUE")
+    if args.history is not None and args.history < 1:
+        sys.exit("--history expects a positive number of time steps")
     if args.write_reference and (overrides or set(args.P) != set(sweep["P"]) or set(args.meshes) != set(sweep["meshes"])):
         sys.exit("--write-reference writes the reference of the default sweep: run it without --set, --P and --meshes")
     _, solver, variables = generate.CASES[args.case]
@@ -302,14 +343,14 @@ def main():
 
     if args.merge:
         # The rows of the last build of each file (run.py writes them last), one per mesh and
-        # order, taken from the last file that has it
+        # order, taken from the last file that has it, sorted by order and mesh
         merged = {}
         for f in args.merge:
             file_rows = read_rows(f, header, strict=True)
             for r in file_rows:
                 if r["build"] == file_rows[-1]["build"]:
                     merged[(r["N"], r["P"])] = dict(r, build="merged")
-        rows = list(merged.values())
+        rows = sorted(merged.values(), key=lambda r: (r["P"], r["N"]))
         if any(abs(r["dt"] - dt) > 1e-9 * dt or abs(r["t_final"] - t_final) > 0.5 * dt for r in rows):
             sys.exit("The files to merge have another dt or final time than the control file: give the --set of their runs")
         write_rows(errors_csv, header, rows)
@@ -331,12 +372,12 @@ def main():
         for P in args.P:
             for N in args.meshes:
                 if any((r["build"], r["N"], r["P"]) == (build_id, N, P) for r in rows):
-                    if not args.force:
+                    if not (args.force or args.history):
                         print(f"{args.case} N={N} P={P}: already in errors.csv for this build, skipped (--force runs it again)")
                         continue
                     rows = [r for r in rows if (r["build"], r["N"], r["P"]) != (build_id, N, P)]
                 start = time.time()
-                result = run(case_dir, binary, lines, N, P, dt, t_final, args.keep)
+                result = run(case_dir, binary, lines, N, P, dt, t_final, args.keep, args.history)
                 if isinstance(result, str):
                     failed[(N, P)] = result
                     print(f"{args.case} N={N} P={P}: FAILED ({result}), see {case_dir}/CONTROL/N{N}_P{P}.log", flush=True)

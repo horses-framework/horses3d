@@ -2,13 +2,20 @@
 """
 Plot <case>/errors.csv into <case>/convergence.png.
 
-    python3 plot.py CASE
+    python3 plot.py CASE [--history]
 
 Left: error vs sqrt(NDOF) per mesh. Centre: error vs h = 2/N per P, with the order
 between the two finest meshes, as in the job summary (README.md explains the expected
 orders). Right: error vs P per mesh.
+
+With --history, plot instead the files <case>/CONTROL/N<N>_P<P>.history.csv of
+run.py --history K into <case>/history.png: for each P, the error against time per
+mesh (top) and the order between consecutive meshes against time (bottom). The runs
+are in the asymptotic regime when the orders no longer change with time.
 """
+import argparse
 import csv
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -81,7 +88,67 @@ def main(case):
     print(f"Written {out}")
 
 
+def history(case):
+    case_dir = Path(__file__).resolve().parent / case
+    runs = defaultdict(dict)        # P -> N -> (t, L2 total)
+    for f in (case_dir / "CONTROL").glob("N*_P*.history.csv"):
+        m = re.fullmatch(r"N(\d+)_P(\d+)\.history\.csv", f.name)
+        rows = list(csv.DictReader(open(f))) if m else []
+        if rows:
+            runs[int(m[2])][int(m[1])] = (np.array([float(r["t"]) for r in rows]),
+                                          np.array([float(r["L2_total"]) for r in rows]))
+    if not runs:
+        sys.exit(f"No {case_dir / 'CONTROL'}/N*_P*.history.csv: run run.py {case} --history K first")
+    meshes = sorted({N for by_n in runs.values() for N in by_n})
+    colour = {N: MESH_COLOURS[i % len(MESH_COLOURS)] for i, N in enumerate(meshes)}    # the same in every panel
+
+    ps = sorted(runs)
+    fig, axes = plt.subplots(2, len(ps), figsize=(4.5*len(ps) + 1, 8.5), squeeze=False, sharex="col")
+    fig.patch.set_facecolor("#FAFAFA")
+    fig.suptitle(f"MMS error history, {case}", fontweight="bold")
+    for col, P in enumerate(ps):
+        ax_e, ax_o = axes[0, col], axes[1, col]
+        for ax in (ax_e, ax_o):
+            ax.set_facecolor("#FAFAFA")
+            ax.grid(True, which="both", linestyle="--", linewidth=0.5, color="#CCCCCC")
+        ax_e.set_yscale("log")
+        ax_e.set_title(f"$p={P}$", fontweight="bold")
+        ax_o.set_xlabel("$t$")
+        if col == 0:
+            ax_e.set_ylabel("$L^2$ error")
+            ax_o.set_ylabel("order between meshes")
+        ns = sorted(runs[P])
+        for N in ns:
+            t, e = runs[P][N]
+            ax_e.plot(t[e > 0], e[e > 0], "-", color=colour[N], lw=1.8, label=f"{N}x{N}x{N}")
+        # Order between consecutive meshes at the times of the finer one, from the error of
+        # the coarser one interpolated in log scale (the same times if dt and K are the same)
+        settled = []
+        for coarse, fine in zip(ns, ns[1:]):
+            (tc, ec), (tf, ef) = runs[P][coarse], runs[P][fine]
+            ok = (ef > 0) & (tf >= tc[ec > 0].min()) & (tf <= tc.max())
+            if ok.sum() < 2:
+                continue
+            ec_at = np.exp(np.interp(tf[ok], tc[ec > 0], np.log(ec[ec > 0])))
+            order = np.log(ec_at / ef[ok]) / np.log(fine / coarse)
+            ax_o.plot(tf[ok], order, "-", color=colour[fine], lw=1.8,
+                      label=f"{coarse}-{fine}: {order[-1]:.2f} at $t={tf[ok][-1]:g}$")
+            settled.extend(order[tf[ok] >= 0.5 * tf[ok][-1]])
+        if settled:    # the scale of the second half of the runs, not of the first steps
+            ax_o.set_ylim(min(settled) - 1, max(settled) + 1)
+        for ax in (ax_e, ax_o):
+            if ax.lines:
+                ax.legend(fontsize=9)
+    plt.tight_layout()
+    out = case_dir / "history.png"
+    plt.savefig(out, dpi=150, bbox_inches="tight")
+    print(f"Written {out}")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit(f"usage: {sys.argv[0]} CASE")
-    main(sys.argv[1])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("case")
+    ap.add_argument("--history", action="store_true",
+                    help="plot <case>/CONTROL/N<N>_P<P>.history.csv (run.py --history K) into <case>/history.png")
+    args = ap.parse_args()
+    (history if args.history else main)(args.case)

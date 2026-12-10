@@ -5,8 +5,10 @@ MESH/
 */RESULTS/
 */MESH/
 */mms_l2_error.dat
+*/mms_history.dat
 */errors.csv
 */convergence.png
+*/history.png
 __pycache__/
 */.lock
 mms-*/

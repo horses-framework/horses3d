@@ -30,8 +30,8 @@
                    Convergence tolerance = 1.0d-10
                            Autosave mode = iteration
                        Autosave interval = 999999999
-                                      dt = 1.25e-7
-                    Number of time steps = 1600
+                                      dt = 1.25e-5
+                    Number of time steps = 4000
                          Output interval = 1000
 !-------------------- Boundary conditions:-
 #define boundary Left
