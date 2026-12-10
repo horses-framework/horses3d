@@ -1,0 +1,73 @@
+Flow equations        = "Euler"
+mesh file name        = "MESH/IsentropicVortexSRF.msh"
+restart file name     = "RESULTS/IsentropicVortexSRF.hsol"
+solution file name    = "RESULTS/IsentropicVortexSRF.hsol"
+restart               = .false.
+compute gradients = .true.
+!Polynomial order      = 3
+Polynomial order i = 4
+Polynomial order j = 4
+Polynomial order k = 4
+Number of time steps  = 100 
+Output Interval       = 10
+Number of plot points = 2
+Convergence tolerance = 1.d-10
+!cfl                   = 0.3
+dt = 1.0e-3   ! This is horses dt. Actual dt is dt/Vref
+inviscid discretization = split-form
+averaging             = Chandrasekar
+riemann solver        = central          !lax-friedrichs central
+mach number           = 0.3
+!Riemann solver        = Standard Roe
+!averaging             = Pirozzoli
+AOA theta             = 0.0
+AOA phi               = 0.0
+autosave mode         = "iteration"
+autosave interval     = 500
+compute time derivative after timestep = .true.
+
+srf enabled = .true.
+rotation rate = 62.83185307179586 ! This is 10 rot/second = 10*2*pi rads/s
+rotation axis = [0.0,0.0,1.0]
+rotation center = [0.0,0.0,0.0]
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary bottom
+   type = periodic
+   coupled boundary = top
+#end
+
+#define boundary top
+   type = periodic
+   coupled boundary = bottom
+#end
+
+#define boundary back
+   type = periodic
+   coupled boundary = front
+#end
+
+#define boundary left
+   type = periodic
+   coupled boundary = right
+#end
+
+#define boundary right
+   type = periodic
+   coupled boundary = left
+#end
+
+#define volume monitor 1
+   Name = EntropRate
+   Variable = Entropy rate
+#end
+
+#define volume monitor 2
+   Name = EntropBalance
+   Variable = Entropy Balance
+#end
+

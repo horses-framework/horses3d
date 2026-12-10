@@ -2,11 +2,14 @@
 module RotationData
 !
 !  ***********************************************************************
-!    This module implements periodic revolution BCs: the rotation
-!    geometry (axis, center) and the periodic sector angle.
+!    This moule implements two features:
+!    1) Single Rotating Reference Frame (SRF)
+!    2) Periodic revolution BCs
+!
+!  The rotation geometry (axis, center) is shared between both.
 !
 !  Equation-set-agnostic: this module is built once (see libs/rotation),
-!  not once per equation set. The "only supported in Navier-Stokes"
+!  not once per equation set. The "SRF only supported in Navier-Stokes"
 !  check therefore lives in the equation-set-specific caller (DGSEMClass),
 !  not here.
 !  ***********************************************************************
@@ -16,16 +19,20 @@ module RotationData
 
    private
    public :: RotationParams_t, rotationParams
-   public :: RotationAxisIndex
+   public :: SetSRF, RotationAxisIndex
    public :: InitializeRotationFromControl, DescribeRotation
-   public :: SectorAngle
+   public :: SectorAngle, FrameVelocity
    public :: CompareTwoNodesRevol, CompareTwoNodesRevolRelax
 
    type RotationParams_t
 
-      ! Rotation geometry
+      ! Shared rotation geometry (used by both SRF and periodic)
       real(kind=RP) :: axis(NDIM) = [0.0_RP, 0.0_RP, 1.0_RP]    ! Unit rotation axis
       real(kind=RP) :: center(NDIM) = [0.0_RP, 0.0_RP, 0.0_RP]  ! Center
+
+      ! For SRF
+      logical       :: srfEnabled = .false.
+      real(kind=RP) :: omega(NDIM) = 0.0_RP  ! Non-dimensional rotation vector for SRF
 
       ! For periodic revolution BCs
       logical       :: periodicEnabled = .false.
@@ -35,16 +42,26 @@ module RotationData
 
    contains
 
-   subroutine DescribeRotation(nRotaryFaces)
+   subroutine DescribeRotation(rotationRate, nRotaryFaces)
 !
-!        Display the periodic revolution settings (root rank only)
+!        Display the SRF and periodic revolution settings (root rank only)
 !
       use Headers,          only: Section_Header
       use MPI_Process_Info, only: MPI_Process
       implicit none
+      real(kind=RP), intent(in) :: rotationRate    ! SRF rotation rate (rad/s)
       integer,       intent(in) :: nRotaryFaces    ! Global number of rotary periodic faces
 
       if (.not. MPI_Process % isRoot) return
+
+      if (rotationParams % srfEnabled) then
+         call Section_Header("Rotating Reference Frame")
+         write(STD_OUT,'(30X,A,A30,ES10.3)') "->","Rotation rate (rad/s): ", rotationRate
+         write(STD_OUT,'(30X,A,A30,3ES10.3)') "->","Rotation axis: ", rotationParams % axis
+         write(STD_OUT,'(30X,A,A30,3ES10.3)') "->","Omega (non-dim): ", rotationParams % omega
+         write(STD_OUT,'(30X,A,A30,3ES10.3)') "->","Rotation center: ", rotationParams % center
+         write(STD_OUT,'(/)')
+      end if
 
       if (rotationParams % periodicEnabled) then
          call Section_Header("Periodic Revolution BCs")
@@ -55,6 +72,18 @@ module RotationData
       end if
 
    end subroutine DescribeRotation
+
+   subroutine SetSRF(omega_)
+!
+!     Set the non-dimensional SRF omega vector.
+!     Done in spatial discretization, not in this class because it requires FluidData ref values
+!
+      implicit none
+      real(kind=RP), intent(in) :: omega_(NDIM)
+
+      rotationParams % omega = omega_
+   end subroutine SetSRF
+
 
    pure integer function RotationAxisIndex()
 !     Return the index of the rotation axis if it is aligned with x, y, or z.
@@ -97,6 +126,11 @@ module RotationData
 
       rotationParams % axis   = axis_ / norm2(axis_)
       rotationParams % center = center_
+
+      ! ---- SRF enabled ----
+      if (controlVariables % containsKey("srf enabled")) then
+         rotationParams % srfEnabled = controlVariables % logicalValueForKey("srf enabled")
+      end if
 
       ! ---- periodic enabled ----
       if (controlVariables % containsKey("periodic enabled")) then
@@ -143,6 +177,21 @@ module RotationData
       SectorAngle = sign(1.0_RP, rotationParams % axis(RotationAxisIndex())) * SectorAngle
 
    end function SectorAngle
+
+   pure function FrameVelocity(omega, x, x0) result(u)
+!
+!     Velocity of a point x of a frame rotating with omega around x0: u = omega x (x - x0)
+!
+      implicit none
+      real(kind=RP), intent(in) :: omega(NDIM), x(NDIM), x0(NDIM)
+      real(kind=RP)             :: u(NDIM), r(NDIM)
+
+      r    = x - x0
+      u(1) = omega(2)*r(3) - omega(3)*r(2)
+      u(2) = omega(3)*r(1) - omega(1)*r(3)
+      u(3) = omega(1)*r(2) - omega(2)*r(1)
+
+   end function FrameVelocity
 
    SUBROUTINE CompareTwoNodesRevol(x1, x2, success, coord, x0)
    USE Utilities, only: AlmostEqual

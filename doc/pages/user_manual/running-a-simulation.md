@@ -104,7 +104,7 @@ Notes:
 
 - The nodes of the two boundaries are matched by their radius and their axial position. The keyword `periodic relative tolerance` can also be used here.
 - When `periodic enabled = .true.`, all the Periodic boundary pairs of the mesh are treated as periodic revolution boundaries. Translational and rotational periodicity cannot be combined in the same case.
-- Periodic revolution boundaries are only available for the compressible Navier-Stokes solver.
+- Periodic revolution boundaries are only available for the compressible Navier-Stokes solver. They can be combined with a single rotating reference frame (see [physics related keywords](physics-related-keyword.html)), sharing the same `rotation axis` and `rotation center`.
 
 <!-- 
 %\emph{Juan's email (to be translated and adapted to the manual format as a complement):}

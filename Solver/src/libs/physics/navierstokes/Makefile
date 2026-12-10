@@ -32,6 +32,7 @@ LIB = physicsns
 	@echo $<
 	$(FC) $(FFLAGS) $(MACROS) $(EXTLIB_INC) -I./include $(INCLUDE) -c $< -o $@ $(MOD_FLAG) ./include
 
+
 lib$(LIB).a: header mkdirs $(LIBOBJS)
 	@echo
 	@echo "---------------------------------"
