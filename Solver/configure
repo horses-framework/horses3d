@@ -78,6 +78,14 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/CylinderGMM \
             ./NavierStokes/Cylinder_pAdaptationRL \
             ./NavierStokes/IBM_Cylinder_pAdaptationRL \
+            ./NavierStokes/IBM_Cylinder_Monitors \
+            ./NavierStokes/IBM_Cylinder_SemiImplicit \
+            ./NavierStokes/IBM_Cylinder_WallFunction \
+            ./NavierStokes/IBM_MovingBodies \
+            ./NavierStokes/IBM_Cylinder_BDF \
+            ./NavierStokes/IBM_Cylinder_SA \
+            ./IncompressibleNS/IBM_Cylinder \
+            ./Multiphase/IBM_Cylinder \
             ./NavierStokes/Cylinder_Overenriching_pAdaptationRL \
             ./NavierStokes/EulerRK3_pAdaptationRL \
             ./NavierStokes/Cylinder_acoustics_pAdaptationRL \

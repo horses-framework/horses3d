@@ -1,0 +1,68 @@
+/* IBM test: IBM_Cylinder_BDF */
+Flow equations        = "NS"
+mesh file name        = "MESH/IBMCylinderBox.msh"
+Polynomial order      = 1
+Number of time steps  = 3
+Output Interval       = 1
+mach number           = 0.2d0
+Reynolds number       = 40.0d0
+solution file name    = "RESULTS/IBM_Cylinder_BDF.hsol"
+save gradients with solution = .false.
+restart               = .false.
+restart file name     = "RESULTS/IBM_Cylinder_BDF.hsol"
+riemann solver        = "lax-friedrichs"
+viscous discretization = "IP"
+convergence tolerance = 1.0d-12
+cfl                   = 0.1d0
+dcfl                  = 0.1d0
+stl file name         = "cylinder"
+simulation type       = time-accurate
+dt                    = 1.0d-2
+final time            = 3.0d-2
+bdf order             = 1
+time integration      = implicit
+linear solver         = "matrix-free gmres"
+preconditioner        = "Block-Jacobi"
+jacobian by convergence = .TRUE.
+compute jacobian every  = 10
+gmres inner iterations  = 60
+newton tolerance      = 1.d-13
+
+#define jacobian
+   type = 2
+   preallocate = .TRUE.
+#end
+
+#define IBM
+  name = Cylinder
+  active = .true.
+  number of objects = 3
+  number of interpolation points = 15
+  intepolation = idw
+  band region = .true.
+  clip axis = 3
+#end
+
+#define boundary Left
+   type = InFlow
+#end
+
+#define boundary Right
+   type = OutFlow
+#end
+
+#define boundary Top__Bottom
+   type = FreeSlipWall
+#end
+
+#define boundary Front__Back
+   type = FreeSlipWall
+#end
+
+#define surface monitor 1
+   Name = cd
+   Marker = cylinder
+   Variable = drag
+   Direction = [1.0, 0.0, 0.0]
+   Reference surface = 1.0
+#end
