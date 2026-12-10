@@ -1,0 +1,3 @@
+# Generated before the run from horses3d-meshes (cartesian-box, ibm-cylinder; see the CI workflow)
+MESH/IBMCylinderBox.msh
+MESH/cylinder.stl

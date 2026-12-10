@@ -1457,7 +1457,7 @@ contains
          do k12 = 0, e% Nxyz(3); do j12 = 0, e% Nxyz(2) ; do i12 = 0, e% Nxyz(1)
             if( e% isInsideBody(i12,j12,k12) ) then
                associate( Q => e% storage% Q(:,i12,j12,k12) )
-               call IBM% semiImplicitJacobian( e% GlobID, Q, MatEntries )
+               call IBM% semiImplicitJacobian( e% eID, Q, MatEntries )
 
                baseRow = i12*NCONS + j12*EtaSpa + k12*ZetaSpa
                baseCol = i12*NCONS + j12*EtaSpa + k12*ZetaSpa

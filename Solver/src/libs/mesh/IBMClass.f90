@@ -943,6 +943,12 @@ module IBMClass
                                                 lvl           = this% lvl                                       )
 
       allocate( this% BandRegion(STLNum)% Q(NCONS,this% BandRegion(STLNum)% NumOfObjs) )
+!     Moving STL with monitors: the gradients freed in MoveBody get the new size
+      if( this% Integral(STLNum)% compute ) then
+         allocate( this% BandRegion(STLNum)% U_x(NCONS,this% BandRegion(STLNum)% NumOfObjs), &
+                   this% BandRegion(STLNum)% U_y(NCONS,this% BandRegion(STLNum)% NumOfObjs), &
+                   this% BandRegion(STLNum)% U_z(NCONS,this% BandRegion(STLNum)% NumOfObjs)  )
+      end if
 
       call this% BandPoints% destruct()
  
@@ -1261,7 +1267,10 @@ module IBMClass
          if( this% stl(STLNum)% move ) then
             call this% root(STLNum)% Destruct( isChild )
             if( this% ComputeBandRegion ) then
-               deallocate( this% BandRegion(STLNum)% x )
+               deallocate( this% BandRegion(STLNum)% x, this% BandRegion(STLNum)% Q )
+               if( this% Integral(STLNum)% compute ) deallocate( this% BandRegion(STLNum)% U_x, &
+                                                                 this% BandRegion(STLNum)% U_y, &
+                                                                 this% BandRegion(STLNum)% U_z  )
                call this% rootPoints(STLNum)% destruct( isChild )
             end if
             if( this% ComputeDistance ) call this% rootDistance(STLNum)% destruct( isChild )

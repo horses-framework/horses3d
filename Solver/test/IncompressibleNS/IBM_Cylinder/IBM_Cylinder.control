@@ -1,0 +1,51 @@
+/* IBM test: iNS solver */
+mesh file name = "MESH/IBMCylinderBox.msh"
+stl file name = "cylinder"
+Solution file name = RESULTS/IBM_Cylinder.hsol
+Restart = .false.
+Restart file name = RESULTS/IBM_Cylinder.hsol
+Density (kg/m^3) = 1.2214535421047699
+Viscosity (Pa.s)  = 2.0812814094643244
+reference velocity (m/s)  = 68.157529950027453
+Flow equations = NS
+Froude number = 1.0d+300
+Prandtl number = 0.72
+AoA Theta = 0.0
+AoA Phi = 0.0
+Artificial compressibility factor = 30.0
+Polynomial order = 3
+Discretization nodes = Gauss-Lobatto
+Riemann solver = Exact
+Lambda stabilization = 1.0
+Viscous discretization = BR1
+Time integration = Explicit
+Explicit method = RK3
+CFL = 0.1
+dCFL = 0.1
+Number of time steps = 10
+Output interval = 1
+Convergence tolerance = 1.0e-10
+Simulation type = time-accurate
+
+#define IBM
+  name = Cylinder
+  active = .true.
+  number of objects = 3
+  number of interpolation points = 15
+#end
+
+#define boundary Left
+   type = InFlow
+#end
+
+#define boundary Right
+   type = OutFlow
+#end
+
+#define boundary Top__Bottom
+   type = FreeSlipWall
+#end
+
+#define boundary Front__Back
+   type = FreeSlipWall
+#end

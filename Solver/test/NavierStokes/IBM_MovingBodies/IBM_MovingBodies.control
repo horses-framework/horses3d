@@ -1,0 +1,79 @@
+/* IBM test: IBM_MovingBodies */
+Flow equations        = "NS"
+mesh file name        = "MESH/IBMCylinderBox.msh"
+Polynomial order      = 1
+Number of time steps  = 2
+Output Interval       = 1
+mach number           = 0.2d0
+Reynolds number       = 40.0d0
+solution file name    = "RESULTS/IBM_MovingBodies.hsol"
+save gradients with solution = .false.
+restart               = .false.
+restart file name     = "RESULTS/IBM_MovingBodies.hsol"
+riemann solver        = "lax-friedrichs"
+viscous discretization = "BR1"
+convergence tolerance = 1.0d-12
+cfl                   = 0.1d0
+dcfl                  = 0.1d0
+number of stl         = 2
+stl file name         = "cylinder"
+stl file name2        = "smallcyl"
+
+#define IBM
+  name = Cylinder
+  active = .true.
+  number of objects = 3
+  number of interpolation points = 15
+  intepolation = idw
+  band region = .true.
+  clip axis = 3
+#end
+
+#define stl motion 1
+  stl name          = cylinder
+  type              = rotation
+  angular velocity  = 68.0
+  motion axis       = 3
+  rotation center x = 0.5
+  rotation center y = 0.5
+  rotation center z = 0.0
+#end
+
+#define stl motion 2
+  stl name          = smallcyl
+  type              = linear
+  velocity          = 6.8
+  motion axis       = 2
+#end
+
+#define boundary Left
+   type = InFlow
+#end
+
+#define boundary Right
+   type = OutFlow
+#end
+
+#define boundary Top__Bottom
+   type = FreeSlipWall
+#end
+
+#define boundary Front__Back
+   type = FreeSlipWall
+#end
+
+#define surface monitor 1
+   Name = cl
+   Marker = cylinder
+   Variable = lift
+   Direction = [0.0, 1.0, 0.0]
+   Reference surface = 1.0
+#end
+
+#define surface monitor 2
+   Name = cd
+   Marker = smallcyl
+   Variable = drag
+   Direction = [1.0, 0.0, 0.0]
+   Reference surface = 1.0
+#end
