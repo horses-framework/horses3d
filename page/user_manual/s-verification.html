@@ -1,0 +1,273 @@
+<!-- -*- mode: jinja2 -*- -->
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="description" content="Documentation for HORSES3D">
+    <meta name="author" content="HORSES3D developers" >
+    <link rel="icon" href="../../favicon.png">
+
+    <title>Verification with manufactured solutions &ndash; HORSES3D</title>
+
+    <!-- Bootstrap -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet"
+          integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"
+            integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+    <!-- Font Awesome -->
+    <link href="../../css/fontawesome.min.css" rel="stylesheet">
+    <link href="../../css/brands.min.css" rel="stylesheet">
+    <link href="../../css/regular.min.css" rel="stylesheet">
+    <link href="../../css/solid.min.css" rel="stylesheet">
+    <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+    <link href="../../css/v4-shims.min.css" rel="stylesheet">
+    <!-- MathJax -->
+    <script type="text/x-mathjax-config">
+      MathJax.Hub.Config({
+        TeX: { equationNumbers: { autoNumber: "AMS" } }
+      });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/mathjax@2.7.9/MathJax.js?config=TeX-AMS-MML_HTMLorMML" async
+            integrity="sha256-DViIOMYdwlM/axqoGDPeUyf0urLoHMN4QACBKyB58Uw=" crossorigin="anonymous"></script>
+    <!-- Other scripts and stylesheets -->
+    <link href="../../css/local.css" rel="stylesheet">
+    <link href="../../css/pygments.css" rel="stylesheet">
+    <script src="../../js/svg-pan-zoom.min.js"></script>
+  </head>
+
+  <body>
+
+    <!-- Fixed navbar -->
+    <div class="container-fluid mb-sm-4 mb-xl-2">
+      <nav class="navbar navbar-expand-lg navbar-dark bg-dark fixed-top">
+        <div class="container">
+          <a class="navbar-brand" href="../../index.html">HORSES3D </a>
+          <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar"
+                  aria-expanded="false" aria-controls="navbar" aria-label="Toggle navigation">
+                  <span class="navbar-toggler-icon">
+          </button>
+
+          <div id="navbar" class="navbar-collapse collapse">
+            <ul class="navbar-nav">
+                <li class="nav-item"><a class="nav-link" href="../index.html">Documentation</a></li>
+                  <li class="nav-item">
+                    <a class="nav-link" href="../../lists/files.html">Source Files</a>
+                  </li>
+                <li class="nav-item">
+                  <a class="nav-link" href="../../lists/modules.html">Modules</a>
+                </li>
+                <li class="nav-item">
+                  <a class="nav-link" href="../../lists/procedures.html">Procedures</a>
+                </li>
+                <li class="nav-item">
+                  <a class="nav-link" href="../../lists/types.html">Derived Types</a>
+                </li>
+            </ul>
+              <div class="d-flex align-items-end flex-grow-1">
+                <form action="../../search.html" role="search" class="ms-auto">
+                  <input type="text" class="form-control" aria-label="Search" placeholder="Search" name="q" id="tipue_search_input" autocomplete="off" required>
+                </form>
+              </div>
+          </div><!--/.nav-collapse -->
+        </div>
+      </nav>
+    </div>
+
+    <div class="container">
+  <div class="row">
+    <h1>Verification with manufactured solutions</h1>
+    <div class="container p-2 mb-4 bg-light border rounded-3">
+      <div class="row align-items-center justify-content-between">
+        <div class="col">
+          <ul class="list-inline" style="margin-bottom:0px; display:inline">
+          </ul>
+        </div>
+        <div class="col">
+          <nav aria-label="breadcrumb">
+            <ol class="breadcrumb justify-content-end mb-0">
+                <li class="breadcrumb-item"><a href='../index.html'>Documentation</a></li>
+                <li class="breadcrumb-item"><a href='index.html'>User Manual</a></li>
+              <li class="breadcrumb-item active" aria-current="page">Verification with manufactured solutions</li>
+            </ol>
+          </nav>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="row">
+      <div class="col-3">
+        <div class="card card-body bg-light" id="sidebar-toc">
+          <ul class="nav flex-column align-items">
+            <li class="nav-item">
+              <a class="nav-link" href="../index.html">Documentation</a>
+            </li>
+          </ul>
+          <hr>
+          <nav class="nav nav-pills flex-column">
+              <a class="nav-link" href="index.html">User Manual</a>
+                <nav class="nav nav-pills flex-column">
+                                <a class="nav-link" href="input-and-output-files.html">Input and Output Files</a>
+              <a class="nav-link" href="running-a-simulation.html">Running a Simulation</a>
+              <a class="nav-link" href="spatial-discretization.html">Spatial Discretization</a>
+              <a class="nav-link" href="physics-related-keyword.html">Physics related keywords</a>
+              <a class="nav-link" href="implicit-solvers-with-newton-linearization.html">Implicit Solvers with Newton Linearization</a>
+              <a class="nav-link" href="explicit-solvers.html">Explicit Solvers</a>
+              <a class="nav-link" href="a-nonlinear-p-multigrid-FAS.html">Nonlinear p-Multigrid solver (FAS)</a>
+              <a class="nav-link" href="a-p-adaptation-methods.html">p-adaptation-methods</a>
+              <a class="nav-link" href="advanced-mesh-partitioning.html">Advanced mesh partitioning</a>
+              <a class="nav-link" href="b-immersed-boundary-method.html">Immersed Boundary Method</a>
+              <a class="nav-link" href="monitors.html">Monitors</a>
+              <a class="nav-link" href="s-advanced-user-setup.html">Advanced User Setup</a>
+              <a class="nav-link" href="s-postprocessing.html">Postprocessing</a>
+              <a class="nav-link active disabled" href="s-verification.html">Verification with manufactured solutions</a>
+              <a class="nav-link" href="t-appendix.html">Appendix</a>
+              <a class="nav-link" href="tools.html">Tools</a>
+
+                </nav>
+          </nav>
+        </div>
+      </div>
+
+    <div class="col-9" id='text'>
+      <div class="toc">
+<ul>
+<li><a href="#mms-convergence-tests">MMS convergence tests</a><ul>
+<li><a href="#running-on-github">Running on GitHub</a></li>
+<li><a href="#running-locally">Running locally</a></li>
+<li><a href="#reading-the-results">Reading the results</a></li>
+</ul>
+</li>
+</ul>
+</div>
+<h1 id="mms-convergence-tests">MMS convergence tests</h1>
+<p><code>Solver/test/MMS</code> is a convergence study by the method of manufactured solutions (MMS).
+For each case, a smooth periodic solution is imposed with a source term in the problem
+file, the solver runs on periodic cube meshes of N x N x N elements, and the L2 error at
+the final time gives the order of convergence under mesh refinement.</p>
+<table class="table table-striped">
+<thead>
+<tr>
+<th>Case</th>
+<th>Solver</th>
+<th>Equations</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>NS</td>
+<td>horses3d.ns</td>
+<td>compressible Navier-Stokes with Sutherland's law</td>
+</tr>
+<tr>
+<td>Euler</td>
+<td>horses3d.ns</td>
+<td>compressible Euler</td>
+</tr>
+<tr>
+<td>NSSA</td>
+<td>horses3d.nssa</td>
+<td>compressible RANS with Spalart-Allmaras</td>
+</tr>
+<tr>
+<td>iNS</td>
+<td>horses3d.ins</td>
+<td>incompressible Navier-Stokes, artificial compressibility</td>
+</tr>
+<tr>
+<td>MU</td>
+<td>horses3d.mu</td>
+<td>Cahn-Hilliard and incompressible Navier-Stokes, two fluids</td>
+</tr>
+<tr>
+<td>CAA</td>
+<td>horses3d.caa</td>
+<td>acoustic perturbation equations (APE-4) on a uniform base flow</td>
+</tr>
+</tbody>
+</table>
+<p>By default NS runs P = 2 to 5 on meshes with N = 4, 8 and 16, to t = 0.5; MU P = 3 to 5
+on meshes with N = 4 and 8, to t = 0.05; and the other cases P = 3 to 6 on meshes with
+N = 4, 8 and 16, to t = 0.02. The errors of each case are compared with its reference
+errors. Run it to check that a change to the code keeps the errors and the orders of
+convergence of these cases.</p>
+<h2 id="running-on-github">Running on GitHub</h2>
+<p>The workflow <em>MMS convergence</em> runs by hand: Actions &gt; MMS convergence &gt; Run workflow.
+On a branch other than the default one, use the GitHub CLI:</p>
+<div class="codehilite"><pre><span></span><code>gh<span class="w"> </span>workflow<span class="w"> </span>run<span class="w"> </span>mms.yml<span class="w"> </span>--ref<span class="w"> </span>&lt;branch&gt;
+</code></pre></div>
+
+<p>The inputs are the case (or all), the polynomial orders, the meshes, changes to the
+control file (e.g. <code>Reynolds number = 100</code>) and whether to compare with the reference
+errors, which is the default. Each case and order runs in its own job. A final job per
+case writes the errors, the orders of convergence between consecutive meshes and the
+result of the comparison to its summary, and uploads the errors, a convergence plot and
+the control files and logs of the runs. The workflow has run with the earlier defaults,
+not yet with the current ones of NS and MU: if it fails, run the cases locally.</p>
+<h2 id="running-locally">Running locally</h2>
+<p>Build the solver of the case, e.g. <code>./configure &amp;&amp; make ns</code> in <code>Solver</code>, and then, in
+<code>Solver/test/MMS</code>:</p>
+<div class="codehilite"><pre><span></span><code>pip<span class="w"> </span>install<span class="w"> </span><span class="nv">sympy</span><span class="o">==</span><span class="m">1</span>.14.0<span class="w"> </span><span class="nv">gmsh</span><span class="o">==</span><span class="m">4</span>.15.2<span class="w"> </span>matplotlib<span class="w">   </span><span class="c1"># the versions of the workflow</span>
+python3<span class="w"> </span>run.py<span class="w"> </span>NS<span class="w"> </span>--check<span class="w">                           </span><span class="c1"># default sweep, compared with NS/reference.csv (about 3.7 h on one thread)</span>
+python3<span class="w"> </span>run.py<span class="w"> </span>NS<span class="w"> </span>--P<span class="w"> </span><span class="m">3</span><span class="w"> </span><span class="m">4</span><span class="w"> </span>--meshes<span class="w"> </span><span class="m">4</span><span class="w"> </span><span class="m">8</span><span class="w">              </span><span class="c1"># a short run</span>
+python3<span class="w"> </span>plot.py<span class="w"> </span>NS<span class="w">                                  </span><span class="c1"># NS/convergence.png</span>
+</code></pre></div>
+
+<p>Where pip refuses to install packages for the system Python (e.g. Ubuntu 24.04), install
+venv with <code>sudo apt install python3-venv</code>, create a virtual environment with
+<code>python3 -m venv ~/mms &amp;&amp; . ~/mms/bin/activate</code>, and run the <code>pip</code> command again. The
+README lists the system libraries that gmsh needs.</p>
+<p><code>run.py</code> generates and builds the problem file of the case, makes the meshes with Gmsh,
+runs the solver for every mesh and order with the control file of the case and prints
+the errors and orders. It needs Linux, since the problem file is built as a shared
+library.</p>
+<h2 id="reading-the-results">Reading the results</h2>
+<ul>
+<li>The comparison fails if an error differs by more than a relative 1e-3 from the
+  reference error of the same mesh and order, or if a run of the default sweep has no
+  reference error. A run that diverges, stops early or writes no errors fails too.</li>
+<li>NS: between meshes 8 and 16, the orders of the total error at t = 0.5 are 2.91, 3.30,
+  5.51 and 5.17 for P = 2 to 5. Those at P = 3 and 5 have settled; those at P = 2 and 4
+  still change slightly with the final time.</li>
+<li>MU: between meshes 4 and 8, the orders of the total error at t = 0.05 are 3.31, 4.06
+  and 5.61 for P = 3 to 5, but the runs haven't reached the asymptotic regime: the MU
+  sweep checks that the errors don't change, not the convergence rates. It stops at
+  mesh 8, because the Cahn-Hilliard limit of the time step would make mesh 16 take more
+  than a day.</li>
+<li>Euler, NSSA, iNS and CAA: the orders are those of short runs between two meshes, not
+  asymptotic rates. Between meshes 8 and 16 the order of the total error is between P and
+  P + 1, and every variable converges at order P - 0.1 or higher.</li>
+<li>After a change that alters the errors on purpose, check the orders and regenerate the
+  reference errors of the case with <code>run.py --write-reference</code>.</li>
+</ul>
+<p>The <a href="https://github.com/horses-framework/horses3d/blob/master/Solver/test/MMS/README.md">README</a>
+of <code>Solver/test/MMS</code> gives the orders of each case, the assumptions, what the cases do
+not test, and how to change a case or add one.</p>
+    </div>
+  </div>
+      <hr>
+    </div> <!-- /container -->
+    <footer>
+      <div class="container">
+        <div class="row justify-content-between">
+          <div class="col">
+            <p>
+              HORSES3D
+ was developed by HORSES3D developers<br>              &copy; 2026 <a rel="license" href="http://creativecommons.org/licenses/by-nc/4.0/"><img alt="Creative Commons License" style="border-width:0" src="https://i.creativecommons.org/l/by-nc/4.0/80x15.png" /></a>
+</p>
+          </div>
+          <div class="col">
+            <p class="text-end">
+              Documentation generated by
+              <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
+ on 2026-12-10 10:30 +0000             </p>
+          </div>
+        </div>
+        <br>
+      </div> <!-- /container -->
+    </footer>
+  </body>
+</html>
