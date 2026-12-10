@@ -952,6 +952,26 @@ jobs:
           ./horses3d.ns RotaryPeriodic.control
 
 #
+# 39b) Rotary periodic with MLRK (level border on the rotary faces)
+# ----------------
+
+      - name: Setup MLRK_RotaryPeriodic
+        working-directory: ./Solver/test/NavierStokes/MLRK_RotaryPeriodic
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/rotary-periodic/rotary_periodic.py" -o MESH/RotaryPeriodic.msh
+          (cd SETUP && make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}")
+        if: '!cancelled()'
+
+      - name: Run MLRK_RotaryPeriodic
+        working-directory: ./Solver/test/NavierStokes/MLRK_RotaryPeriodic
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns MLRK_RotaryPeriodic.control
+        if: '!cancelled()'
+
+#
 # 40) MLRK with sponge and particles
 # --------------------------------------------
 

@@ -400,6 +400,23 @@ jobs:
           ./horses3d.mu MLRK_InterfaceCFL.control
         if: ('!cancelled()')
 
+#
+# 11b) MLRK multiphase solution values (issue 436: c/mu and NS halos)
+# ----------------------------
+      - name: Build MultiphaseMLRK_InterfaceSolution
+        working-directory: ./Solver/test/Multiphase/MLRK_InterfaceSolution/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: ('!cancelled()')
+
+      - name: Run MultiphaseMLRK_InterfaceSolution
+        working-directory: ./Solver/test/Multiphase/MLRK_InterfaceSolution
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu MLRK_InterfaceSolution.control
+        if: ('!cancelled()')
+
 ########################################################################
 #######                      INCOMPRESSIBLE                     ########
 ########################################################################
@@ -617,6 +634,48 @@ jobs:
 #           source /opt/intel/oneapi/setvars.sh || true
 #           ./horses3d.caa LambTimeInterp.control
 #         if: '!cancelled()'
+
+# 4) Heterogeneous interface (exact-heterogeneous Riemann solver)
+# ---------------------------------------------------------------
+#    Mesh from horses3d-meshes/cartesian-box (see the top of the file), base flow
+#    (MU statistics file) written from the mesh by SETUP/write_stats_hsol.py
+
+      - name: Setup caa-HeterogeneousInterface
+        working-directory: ./Solver/test/Acoustic/HeterogeneousInterface
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 12 6 1 --xlim -1 1 --ylim -0.5 0.5 --zlim 0 0.2 -o MESH/HeterogeneousInterface.msh
+          "$GMSH_PYTHON" SETUP/write_stats_hsol.py MESH/HeterogeneousInterface.msh MESH/stats.hsol --order 4 --nodes gauss
+          (cd SETUP && make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}")
+        if: '!cancelled()'
+
+      - name: Run caa-HeterogeneousInterface
+        working-directory: ./Solver/test/Acoustic/HeterogeneousInterface
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.caa HeterogeneousInterface.control
+        if: '!cancelled()'
+
+# 5) Plane wave with mean flow (exact Riemann solver)
+# ---------------------------------------------------
+#    Periodic box, mesh from horses3d-meshes/cartesian-box
+
+      - name: Setup caa-PlaneWave
+        working-directory: ./Solver/test/Acoustic/PlaneWave
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 6 6 1 --xlim 0 1 --ylim 0 1 --zlim 0 0.2 -o MESH/PlaneWave.msh
+          (cd SETUP && make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}")
+        if: '!cancelled()'
+
+      - name: Run caa-PlaneWave
+        working-directory: ./Solver/test/Acoustic/PlaneWave
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.caa PlaneWave.control
+        if: '!cancelled()'
 
 #
 # CHECK CODE COVERAGE

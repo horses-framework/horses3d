@@ -1,0 +1,5 @@
+# Generated before the run (see HeterogeneousInterface.control):
+#   mesh with horses3d-meshes/cartesian-box/generate_cartesian_box_mesh.py
+#   base flow with SETUP/write_stats_hsol.py
+MESH/HeterogeneousInterface.msh
+MESH/stats.hsol

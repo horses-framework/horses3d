@@ -1212,6 +1212,11 @@
                   surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
                end if
 
+               if ( AlmostEqual(self % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime) ) then
+                  self % LambVectorSave % performAutosave = .TRUE.
+                  self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+               end if
+
                self % autosave % nextAutosaveTime = self % autosave % nextAutosaveTime + self % autosave % time_interval
                next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
             end if
@@ -1230,6 +1235,11 @@
                if ( AlmostEqual(self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime) ) then
                   surfacesMesh % autosave % performAutosave = .TRUE.
                   surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave%time_interval
+               end if
+
+               if ( AlmostEqual(self % pAdaptator % nextAdaptationTime, self % LambVectorSave % nextAutosaveTime) ) then
+                  self % LambVectorSave % performAutosave = .TRUE.
+                  self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
                end if
 
                self % pAdaptator % nextAdaptationTime = self % pAdaptator % nextAdaptationTime + self % pAdaptator % time_interval
@@ -1252,6 +1262,11 @@
                   self % autosave % nextAutosaveTime = self % autosave % nextAutosaveTime + self % autosave % time_interval
                end if
 
+               if ( AlmostEqual(surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime) ) then
+                  self % LambVectorSave % performAutosave = .TRUE.
+                  self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
+               end if
+
                surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
                next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
             end if
@@ -1261,6 +1276,21 @@
             if ( self % LambVectorSave % nextAutosaveTime < (t + dt_out) ) then
                dt_out = self % LambVectorSave % nextAutosaveTime - t
                self % LambVectorSave % performAutosave = .TRUE.
+
+               if ( AlmostEqual(self % LambVectorSave % nextAutosaveTime, self % autosave % nextAutosaveTime) ) then
+                  self % autosave % performAutosave = .TRUE.
+                  self % autosave % nextAutosaveTime = self % autosave % nextAutosaveTime + self % autosave % time_interval
+               end if
+
+               if ( AlmostEqual(self % LambVectorSave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime) ) then
+                  self % pAdaptator % performPAdaptationT = .TRUE.
+                  self % pAdaptator % nextAdaptationTime = self % pAdaptator % nextAdaptationTime + self % pAdaptator % time_interval
+               end if
+
+               if ( AlmostEqual(self % LambVectorSave % nextAutosaveTime, surfacesMesh % autosave % nextAutosaveTime) ) then
+                  surfacesMesh % autosave % performAutosave = .TRUE.
+                  surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
+               end if
 
                self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
                next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)

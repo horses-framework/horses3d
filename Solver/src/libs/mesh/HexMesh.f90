@@ -37,8 +37,7 @@ MODULE HexMeshClass
       public      HexMesh
       public      Neighbor_t, NUM_OF_NEIGHBORS
 	  public      MultiLevel_RK
-      public      ML_EID, ML_FID, ML_FID_INTERIOR, ML_FID_BOUNDARY, ML_EID_SEQ, ML_EID_MPI, ML_FID_MPI
-      public      ML_EIDN, ML_EIDN_SEQ, ML_EIDN_MPI, ML_FIDN_INTERIOR, ML_FIDN_BOUNDARY, ML_FIDN_MPI, ML_NCOLUMNS
+      public      ML_MAXDEPTH, ML_E, ML_E_SEQ, ML_E_MPI, ML_F, ML_F_INTERIOR, ML_F_BOUNDARY, ML_F_MPI, ML_NLISTS
 
       public      GetOriginalNumberOfFaces
       public      ConstructFaces, ConstructPeriodicFaces
@@ -49,22 +48,29 @@ MODULE HexMeshClass
 !     ---------------
 !
 !     Multi-level RK3: levels and per-level lists, routines in the "Multi-level Runge-Kutta" section below.
-!     Columns of MLIter: MLIter(L, col) is the number of entries of levels L..nLevel in the list named by col
-!     (the lists are sorted from the highest level down, so they are the first MLIter(L, col) entries).
-      integer, parameter :: ML_EID           = 1    ! MLIter_eID
-      integer, parameter :: ML_FID           = 2    ! MLIter_fID
-      integer, parameter :: ML_FID_INTERIOR  = 3    ! MLIter_fID_Interior
-      integer, parameter :: ML_FID_BOUNDARY  = 4    ! MLIter_fID_Boundary
-      integer, parameter :: ML_EID_SEQ       = 5    ! MLIter_eID_Seq
-      integer, parameter :: ML_EID_MPI       = 6    ! MLIter_eID_MPI
-      integer, parameter :: ML_FID_MPI       = 7    ! MLIter_fID_MPI
-      integer, parameter :: ML_EIDN          = 8    ! MLIter_eIDN
-      integer, parameter :: ML_EIDN_SEQ      = 9    ! MLIter_eIDN_Seq
-      integer, parameter :: ML_EIDN_MPI      = 10   ! MLIter_eIDN_MPI
-      integer, parameter :: ML_FIDN_INTERIOR = 11   ! MLIter_fIDN_Interior
-      integer, parameter :: ML_FIDN_BOUNDARY = 12   ! MLIter_fIDN_Boundary
-      integer, parameter :: ML_FIDN_MPI      = 13   ! MLIter_fIDN_MPI
-      integer, parameter :: ML_NCOLUMNS      = 13
+!     Halo depths: depth 0 is MLevel, depth 1 is MLevelwN, depth d the largest depth d-1 level over the element and its
+!     face neighbours. The lists of a depth hold the elements whose level at that depth is >= L, and their faces.
+!     n(L, list) is the number of entries of levels L..nLevel in a list (the lists are sorted from the highest level
+!     down, so they are its first n(L, list) entries).
+      integer, parameter :: ML_MAXDEPTH   = 4    ! multiphase: c is needed four layers away from the level-L elements
+      integer, parameter :: ML_E          = 1    ! eID
+      integer, parameter :: ML_E_SEQ      = 2    ! eID_Seq
+      integer, parameter :: ML_E_MPI      = 3    ! eID_MPI
+      integer, parameter :: ML_F          = 4    ! fID
+      integer, parameter :: ML_F_INTERIOR = 5    ! fID_Interior
+      integer, parameter :: ML_F_BOUNDARY = 6    ! fID_Boundary
+      integer, parameter :: ML_F_MPI      = 7    ! fID_MPI
+      integer, parameter :: ML_NLISTS     = 7
+      type MLRK_DepthLists
+         integer, allocatable  :: n(:,:)                     ! (nLevel, ML_NLISTS)
+         integer, allocatable  :: eID(:)                     ! Elements, highest level first, ascending eID within a level
+         integer, allocatable  :: eID_Seq(:)                 ! eID elements without MPI faces, in the same order
+         integer, allocatable  :: eID_MPI(:)                 ! eID elements with MPI faces, in the same order
+         integer, allocatable  :: fID(:)                     ! Faces of the eID elements, highest level first, ascending fID within a level
+         integer, allocatable  :: fID_Interior(:)            ! Interior faces of the eID elements, highest level first
+         integer, allocatable  :: fID_Boundary(:)            ! Boundary faces of the eID elements, highest level first
+         integer, allocatable  :: fID_MPI(:)                 ! MPI faces of the eID elements, highest level first
+      end type MLRK_DepthLists
       type MultiLevel_RK
          integer               :: nLevel
          integer               :: maxLevel
@@ -72,21 +78,9 @@ MODULE HexMeshClass
          real(kind=RP)         :: interfaceTol = 1.0e-4_RP   ! Multiphase: a node with interfaceTol <= c <= 1-interfaceTol is on the interface
          integer, allocatable  :: ML_GlobalLevel(:)          ! Number of elements in each level, over all ranks
          integer, allocatable  :: ML_Level(:)                ! Number of elements in each level on this rank
-         integer, allocatable  :: MLIter(:,:)                ! Cumulative counts per level of the lists below; size (nLevel, ML_NCOLUMNS), columns ML_*
-         integer, allocatable  :: MLIter_eID(:)              ! Elements sorted by MLevel, highest level first
-         integer, allocatable  :: MLIter_fID(:)              ! Faces of the MLIter_eID elements (each once), highest level first, ascending fID within a level
-         integer, allocatable  :: MLIter_fID_Interior(:)     ! Interior faces of MLIter_fID, in the same order
-         integer, allocatable  :: MLIter_fID_Boundary(:)     ! Boundary faces of MLIter_fID, in the same order
-         integer, allocatable  :: MLIter_fID_MPI(:)          ! MPI faces of the MLIter_eID elements, highest level first
-         integer, allocatable  :: MLIter_eID_Seq(:)          ! MLIter_eID elements without MPI faces, in the same order
-         integer, allocatable  :: MLIter_eID_MPI(:)          ! MLIter_eID elements with MPI faces, in the same order
-         integer, allocatable  :: MLIter_eIDN(:)             ! Elements sorted by MLevelwN (level including neighbours), highest level first
-         integer, allocatable  :: MLIter_eIDN_Seq(:)         ! MLIter_eIDN elements without MPI faces, in the same order
-         integer, allocatable  :: MLIter_eIDN_MPI(:)         ! MLIter_eIDN elements with MPI faces, in the same order
-         integer, allocatable  :: MLIter_fIDN_Interior(:)    ! Interior faces of the eIDN elements, highest level first (counts in MLIter(:,ML_FIDN_INTERIOR))
-         integer, allocatable  :: MLIter_fIDN_Boundary(:)    ! Boundary faces of the eIDN elements, highest level first (counts in MLIter(:,ML_FIDN_BOUNDARY))
-         integer, allocatable  :: MLIter_fIDN_MPI(:)         ! MPI faces of the eIDN elements, highest level first (counts in MLIter(:,ML_FIDN_MPI))
-         integer, allocatable  :: MPIfaceRemoteLevel(:,:)    ! (MLevel, MLevelwN) of the element across each MPI face, by fID
+         type(MLRK_DepthLists) :: depth(0:ML_MAXDEPTH)
+         integer, allocatable  :: depthLevel(:,:)            ! (0:ML_MAXDEPTH, eID)
+         integer, allocatable  :: MPIfaceRemoteLevel(:,:)    ! (0:ML_MAXDEPTH, fID): depthLevel of the element across each MPI face
          contains
             procedure :: construct      => MultiLevel_RK_Construct
             procedure :: update         => MultiLevel_RK_Update
@@ -122,6 +116,8 @@ MODULE HexMeshClass
          type(MultiLevel_RK)                       :: MLRK
          integer                                   :: MPIfacesLevelQ = 0   ! MLRK level of the last solution exchange (0: all faces)
          integer                                   :: MPIfacesLevelU = 0   ! MLRK level of the last gradient exchange (0: all faces)
+         integer                                   :: MPIfacesDepthQ = 1   ! MLRK halo depth of the last solution exchange
+         integer                                   :: MPIfacesDepthU = 0   ! MLRK halo depth of the last gradient exchange
          logical                                   :: child       = .FALSE.         ! Is this a (multigrid) child mesh? default .FALSE.
          logical                                   :: meshIs2D    = .FALSE.         ! Is this a 2D mesh? default .FALSE.
          integer                                   :: dir2D       = 0               ! If it is in fact a 2D mesh, dir 2D stores the global direction IX, IY or IZ
@@ -149,6 +145,8 @@ MODULE HexMeshClass
             procedure :: UpdateFacesWithPartition      => HexMesh_UpdateFacesWithPartition
             procedure :: ConstructGeometry             => HexMesh_ConstructGeometry
             procedure :: ProlongSolutionToFaces        => HexMesh_ProlongSolutionToFaces
+            procedure :: levelListSize                 => HexMesh_LevelListSize
+            procedure :: levelListID                   => HexMesh_LevelListID
             procedure :: ProlongGradientsToFaces       => HexMesh_ProlongGradientsToFaces
             procedure :: PrepareForIO                  => HexMesh_PrepareForIO
             procedure :: Export                        => HexMesh_Export
@@ -1018,20 +1016,80 @@ slavecoord:             DO l = 1, 4
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      subroutine HexMesh_ProlongSolutionToFaces(self, nEqn, HO_Elements, element_mask, Level)
+!     Element/face lists of a level-L evaluation at a halo depth, or the whole mesh when there is no level
+!     (non-MLRK runs build no MLRK lists). list is one of ML_E, ML_E_SEQ, ML_E_MPI, ML_F, ML_F_INTERIOR, ML_F_BOUNDARY,
+!     ML_F_MPI. The MPI lists exist only in MPI runs.
+      pure integer function HexMesh_LevelListSize(self, list, Depth, Level) result(n)
+         implicit none
+         class(HexMesh), intent(in)           :: self
+         integer,        intent(in)           :: list, Depth
+         integer,        intent(in), optional :: Level
+
+         if ( present(Level) ) then
+            n = self % MLRK % depth(Depth) % n(Level, list)
+            return
+         end if
+         select case (list)
+         case (ML_E)          ; n = size(self % elements)
+         case (ML_E_SEQ)      ; n = size(self % elements_sequential)
+         case (ML_E_MPI)      ; n = size(self % elements_mpi)
+         case (ML_F)          ; n = size(self % faces)
+         case (ML_F_INTERIOR) ; n = size(self % faces_interior)
+         case (ML_F_BOUNDARY) ; n = size(self % faces_boundary)
+         case (ML_F_MPI)      ; n = size(self % faces_mpi)
+         case default         ; n = 0
+         end select
+      end function HexMesh_LevelListSize
+
+      pure integer function HexMesh_LevelListID(self, list, Depth, k, Level) result(id)
+         implicit none
+         class(HexMesh), intent(in)           :: self
+         integer,        intent(in)           :: list, Depth, k
+         integer,        intent(in), optional :: Level
+
+         if ( present(Level) ) then
+            associate( lists => self % MLRK % depth(Depth) )
+            select case (list)
+            case (ML_E)          ; id = lists % eID(k)
+            case (ML_E_SEQ)      ; id = lists % eID_Seq(k)
+            case (ML_E_MPI)      ; id = lists % eID_MPI(k)
+            case (ML_F)          ; id = lists % fID(k)
+            case (ML_F_INTERIOR) ; id = lists % fID_Interior(k)
+            case (ML_F_BOUNDARY) ; id = lists % fID_Boundary(k)
+            case (ML_F_MPI)      ; id = lists % fID_MPI(k)
+            case default         ; id = 0
+            end select
+            end associate
+            return
+         end if
+         select case (list)
+         case (ML_E, ML_F)    ; id = k
+         case (ML_E_SEQ)      ; id = self % elements_sequential(k)
+         case (ML_E_MPI)      ; id = self % elements_mpi(k)
+         case (ML_F_INTERIOR) ; id = self % faces_interior(k)
+         case (ML_F_BOUNDARY) ; id = self % faces_boundary(k)
+         case (ML_F_MPI)      ; id = self % faces_mpi(k)
+         case default         ; id = 0
+         end select
+      end function HexMesh_LevelListID
+!
+!////////////////////////////////////////////////////////////////////////
+!
+      subroutine HexMesh_ProlongSolutionToFaces(self, nEqn, HO_Elements, element_mask, Level, Depth_)
          implicit none
          class(HexMesh),    intent(inout) :: self
          integer,           intent(in)    :: nEqn
          logical, optional, intent(in)    :: HO_Elements
          logical, optional, intent(in)    :: element_mask(:)
 		 integer, optional, intent(in)    :: Level
+         integer, optional, intent(in)    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          integer  :: fIDs(6)
-         integer  :: eID, i, locLevel, lID
+         integer  :: eID, i, locLevel, lID, Depth
          logical :: HOElements
          logical  :: compute_element
 
@@ -1064,9 +1122,11 @@ slavecoord:             DO l = 1, 4
 		    ! The following differentiation is needed due to problem on AnisFAS NS
 			if (present(Level)) then
 				locLevel = Level
+				Depth = 1
+				if (present(Depth_)) Depth = Depth_
 !$omp do schedule(runtime) private(fIDs, eID)
-				do lID = 1, self % MLRK % MLIter(locLevel,ML_EIDN)
-				   eID = self % MLRK % MLIter_eIDN(lID)
+				do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
+				   eID = self % MLRK % depth(Depth) % eID(lID)
 
 				   compute_element = .true.
 				   if (present(element_mask)) compute_element = element_mask(eID)
@@ -1110,26 +1170,29 @@ slavecoord:             DO l = 1, 4
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level)
+      subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level, Depth_)
          implicit none
          class(HexMesh),   intent(inout)  :: self
          integer,          intent(in)     :: nGradEqn
 		 integer, optional, intent(in)    :: Level
+         integer, optional, intent(in)    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          integer  :: fIDs(6)
-         integer  :: eID, lID
+         integer  :: eID, lID, Depth
 		 integer  :: locLevel
 		 
 		 if (present(Level)) then
             locLevel = Level
+            Depth = 1
+            if (present(Depth_)) Depth = Depth_
 			
 !$omp do schedule(runtime) private(fIDs, eID)
-			 do lID = 1, self % MLRK % MLIter(locLevel,ML_EIDN)
-				eID = self % MLRK % MLIter_eIDN(lID)
+			 do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
+				eID = self % MLRK % depth(Depth) % eID(lID)
 				fIDs = self % elements(eID) % faceIDs
 				call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
 																	self % faces(fIDs(1)),&
@@ -1269,13 +1332,14 @@ slavecoord:             DO l = 1, 4
 !     -----------------------------------------------------------------------
 !     Subroutine to update the MPIFaces solution Q (MPI Receive and MPI Send)
 !     -----------------------------------------------------------------------
-      subroutine HexMesh_UpdateMPIFacesSolution(self, nEqn, Level)
+      subroutine HexMesh_UpdateMPIFacesSolution(self, nEqn, Level, Depth_)
          use MPI_Face_Class
          implicit none
          !-arguments----------------------------------------------------------
          class(HexMesh)         :: self
          integer,    intent(in) :: nEqn
          integer, intent(in), optional :: Level   ! MLRK level: only the faces used at this level are exchanged
+         integer, intent(in), optional :: Depth_   ! MLRK halo depth of the receiving elements (default 1)
 #ifdef _HAS_MPI_
          !-local-variables----------------------------------------------------
 		 integer :: k, domain, mpifID, fID, thisSide
@@ -1291,6 +1355,8 @@ slavecoord:             DO l = 1, 4
 		 lvl = 0
 		 if ( present(Level) .and. allocated(self % MLRK % MPIfaceRemoteLevel) ) lvl = Level
 		 self % MPIfacesLevelQ = lvl
+		 self % MPIfacesDepthQ = 1
+		 if ( present(Depth_) ) self % MPIfacesDepthQ = Depth_
 		 
 		 nShared = self % MPIfaces % nDomainShared
 		 ! Return when no faces are shared
@@ -1336,7 +1402,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
                fID = MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, 2, .true.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, self % MPIfacesDepthQ, .true.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   MPIfaces % faces(domain) % Qsend(counter:counter+nEqn-1) = f % storage(thisSide) % Q(1:nEqn,i,j)
@@ -1369,13 +1435,14 @@ slavecoord:             DO l = 1, 4
 !     ---------------------------------------------------------------------------
 !     Subroutine to update the MPIFaces solution gradQ (MPI Receive and MPI Send)
 !     ---------------------------------------------------------------------------
-      subroutine HexMesh_UpdateMPIFacesGradients(self, nEqn, Level)
+      subroutine HexMesh_UpdateMPIFacesGradients(self, nEqn, Level, Depth_)
          use MPI_Face_Class
          implicit none
          !-arguments----------------------------------------------------------
          class(HexMesh)      :: self
          integer, intent(in) :: nEqn
          integer, intent(in), optional :: Level   ! MLRK level: only the faces used at this level are exchanged
+         integer, intent(in), optional :: Depth_   ! MLRK halo depth of the receiving elements (default 0)
 #ifdef _HAS_MPI_
          !-local-variables----------------------------------------------------
 		 integer :: k, domain, mpifID, fID, thisSide
@@ -1391,6 +1458,8 @@ slavecoord:             DO l = 1, 4
 		 lvl = 0
 		 if ( present(Level) .and. allocated(self % MLRK % MPIfaceRemoteLevel) ) lvl = Level
 		 self % MPIfacesLevelU = lvl
+		 self % MPIfacesDepthU = 0
+		 if ( present(Depth_) ) self % MPIfacesDepthU = Depth_
 		 
 		 nShared = self % MPIfaces % nDomainShared
 		 ! Return when no faces are shared
@@ -1440,7 +1509,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
                fID = MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, 1, .true.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, self % MPIfacesDepthU, .true.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   MPIfaces % faces(domain) % U_xyzsend(counter:counter+nEqn-1) = f % storage(thisSide) % U_x(1:nEqn,i,j)
@@ -1701,7 +1770,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelQ, 2, .false.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelQ, self % MPIfacesDepthQ, .false.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   f % storage(otherSide(thisSide)) % Q(1:nEqn,i,j) = self % MPIfaces % faces(domain) % Qrecv(counter:counter+nEqn-1)
@@ -1745,7 +1814,7 @@ slavecoord:             DO l = 1, 4
             do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
-               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelU, 1, .false.) ) cycle
+               if ( .not. MPIFaceInLevel(self, fID, thisSide, self % MPIfacesLevelU, self % MPIfacesDepthU, .false.) ) cycle
                associate(f => self % faces(fID))
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   f % storage(otherSide(thisSide)) % U_x(1:nEqn,i,j) = self % MPIfaces % faces(domain) % U_xyzrecv(counter:counter+nEqn-1)
@@ -1767,27 +1836,23 @@ slavecoord:             DO l = 1, 4
 #endif
       end subroutine HexMesh_GatherMPIFacesGradients
 !
-!     An MPI face is exchanged at MLRK level L when the receiving element has MLevel (which = 1, gradients) or
-!     MLevelwN (which = 2, solution) >= L: only those elements use the values across the face at level L
+!     An MPI face is exchanged at MLRK level L when the receiving element's level at the given halo depth is >= L
+!     (depth 0 = MLevel for gradients, depth 1 = MLevelwN for the solution): only those elements use the values
 !
-      logical function MPIFaceInLevel(self, fID, thisSide, level, which, remote)
+      logical function MPIFaceInLevel(self, fID, thisSide, level, depth, remote)
          implicit none
          class(HexMesh), intent(in) :: self
-         integer,        intent(in) :: fID, thisSide, level, which
+         integer,        intent(in) :: fID, thisSide, level, depth
          logical,        intent(in) :: remote   ! .true.: receiver is the other rank (sending)
          integer :: eID, lev
 
          MPIFaceInLevel = .true.
          if ( level <= 1 ) return
          if ( remote ) then
-            lev = self % MLRK % MPIfaceRemoteLevel(which, fID)
+            lev = self % MLRK % MPIfaceRemoteLevel(depth, fID)
          else
             eID = self % faces(fID) % elementIDs(thisSide)
-            if ( which == 1 ) then
-               lev = self % elements(eID) % MLevel
-            else
-               lev = self % elements(eID) % MLevelwN
-            end if
+            lev = self % MLRK % depthLevel(depth, eID)
          end if
          MPIFaceInLevel = (lev >= level)
       end function MPIFaceInLevel
@@ -6876,83 +6941,49 @@ call elementMPIList % destruct
       integer                       , intent(in)      :: nLevel
 
       !-local variable-----------------------------------------
-      integer     :: i
+      integer     :: i, d
 
-      !-deallocate-----------------------------------------
-      if( allocated(self % ML_GlobalLevel) ) deallocate(self % ML_GlobalLevel)
-      if( allocated(self % ML_Level))        deallocate(self % ML_Level)
-      if( allocated(self % MLIter) )         deallocate(self % MLIter)
-      if( allocated(self % MLIter_eID) )     deallocate(self % MLIter_eID)
-      if( allocated(self % MLIter_fID) )     deallocate(self % MLIter_fID)
-      if( allocated(self % MLIter_fID_Interior))  deallocate(self % MLIter_fID_Interior)
-      if( allocated(self % MLIter_fID_Boundary) ) deallocate(self % MLIter_fID_Boundary)
-      if( allocated(self % MLIter_fID_MPI) ) deallocate(self % MLIter_fID_MPI)
-      if( allocated(self % MLIter_eID_Seq) ) deallocate(self % MLIter_eID_Seq)
-      if( allocated(self % MLIter_eIDN) ) deallocate(self % MLIter_eIDN)
-      if( allocated(self % MLIter_eIDN_Seq) ) deallocate(self % MLIter_eIDN_Seq)
-      if( allocated(self % MLIter_fIDN_Interior) ) deallocate(self % MLIter_fIDN_Interior)
-      if( allocated(self % MLIter_fIDN_Boundary) ) deallocate(self % MLIter_fIDN_Boundary)
+      call self % destruct
 
-      !-allocate-----------------------------------------
-      allocate(self % ML_GlobalLevel(nLevel), self % ML_Level(nLevel), self % MLIter(nLevel,ML_NCOLUMNS))
-      allocate(self % MLIter_eID(mesh % no_of_elements))
-      allocate(self % MLIter_fID(mesh % no_of_faces))
-      allocate(self % MLIter_fID_Interior(size(mesh % faces_interior)))
-      allocate(self % MLIter_fID_Boundary(size(mesh % faces_boundary)))
-      allocate(self % MLIter_eID_Seq(size(mesh % elements_sequential)))
-      allocate(self % MLIter_eIDN(mesh % no_of_elements))
-      allocate(self % MLIter_eIDN_Seq(size(mesh % elements_sequential)))
-      allocate(self % MLIter_fIDN_Interior(size(mesh % faces_interior)))
-      allocate(self % MLIter_fIDN_Boundary(size(mesh % faces_boundary)))
-
-
-      ! Until the first update: every element in level 1
+      ! Until the first update: every element in level 1 at every depth
       self % nLevel         = nLevel
       self % maxLevel       = nLevel
       self % CFL_CutOff     = 0.5_RP
+      allocate(self % ML_GlobalLevel(nLevel), self % ML_Level(nLevel))
       self % ML_GlobalLevel = mesh % no_of_allElements
       self % ML_Level       = mesh % no_of_elements
-      self % MLIter         = 0
-      self % MLIter(1,ML_EID)    = mesh % no_of_elements
-      self % MLIter(1,ML_FID)    = size(mesh % faces)
-      self % MLIter(1,ML_FID_INTERIOR)    = size(mesh % faces_interior)
-      self % MLIter(1,ML_FID_BOUNDARY)    = size(mesh % faces_boundary)
-      self % MLIter(1,ML_EID_SEQ)    = size(mesh % elements_sequential)
-      self % MLIter(1,ML_EIDN)    = mesh % no_of_elements
-      self % MLIter(1,ML_EIDN_SEQ)    = size(mesh % elements_sequential)
-      self % MLIter(1,ML_FIDN_INTERIOR)   = size(mesh % faces_interior)
-      self % MLIter(1,ML_FIDN_BOUNDARY)   = size(mesh % faces_boundary)
-      self % MLIter_eID (:) = [(i, i=1,size(mesh % elements))]
-      self % MLIter_fID (:) = [(i, i=1,size(mesh % faces))]
-      self % MLIter_fID_Interior       = mesh % faces_interior
-      self % MLIter_fID_Boundary       = mesh % faces_boundary
-      self % MLIter_eID_Seq            = mesh % elements_sequential
-      self % MLIter_eIDN (:) = [(i, i=1,size(mesh % elements))]
-      self % MLIter_eIDN_Seq            = mesh % elements_sequential
-      self % MLIter_fIDN_Interior       = mesh % faces_interior
-      self % MLIter_fIDN_Boundary       = mesh % faces_boundary
+      allocate(self % depthLevel(0:ML_MAXDEPTH, mesh % no_of_elements))
+      self % depthLevel     = 1
+
+      do d = 0, ML_MAXDEPTH
+         associate( lists => self % depth(d) )
+         allocate(lists % n(nLevel, ML_NLISTS))
+         lists % n = 0
+         lists % n(1,ML_E)          = mesh % no_of_elements
+         lists % n(1,ML_E_SEQ)      = size(mesh % elements_sequential)
+         lists % n(1,ML_F)          = size(mesh % faces)
+         lists % n(1,ML_F_INTERIOR) = size(mesh % faces_interior)
+         lists % n(1,ML_F_BOUNDARY) = size(mesh % faces_boundary)
+         lists % eID          = [(i, i=1,size(mesh % elements))]
+         lists % eID_Seq      = mesh % elements_sequential
+         lists % fID          = [(i, i=1,size(mesh % faces))]
+         lists % fID_Interior = mesh % faces_interior
+         lists % fID_Boundary = mesh % faces_boundary
+#ifdef _HAS_MPI_
+         if ( MPI_Process % doMPIAction ) then
+            lists % n(1,ML_E_MPI) = size(mesh % elements_mpi)
+            lists % n(1,ML_F_MPI) = size(mesh % faces_mpi)
+            lists % eID_MPI       = mesh % elements_mpi
+            lists % fID_MPI       = mesh % faces_mpi
+         end if
+#endif
+         end associate
+      end do
 
 #ifdef _HAS_MPI_
       if ( MPI_Process % doMPIAction ) then
-         if( allocated(self % MLIter_eID_MPI) ) deallocate(self % MLIter_eID_MPI)
-         if( allocated(self % MLIter_fID_MPI) ) deallocate(self % MLIter_fID_MPI)
-         if( allocated(self % MLIter_eIDN_MPI) ) deallocate(self % MLIter_eIDN_MPI)
-         if( allocated(self % MLIter_fIDN_MPI) ) deallocate(self % MLIter_fIDN_MPI)
-         if( allocated(self % MPIfaceRemoteLevel) ) deallocate(self % MPIfaceRemoteLevel)
-         allocate(self % MLIter_eID_MPI(size(mesh % elements_mpi)))
-         allocate(self % MLIter_fID_MPI(size(mesh % faces_mpi)))
-         allocate(self % MLIter_eIDN_MPI(size(mesh % elements_mpi)))
-         allocate(self % MLIter_fIDN_MPI(size(mesh % faces_mpi)))
-         allocate(self % MPIfaceRemoteLevel(2, size(mesh % faces)))
-         self % MLIter(1,ML_EID_MPI)           = size(mesh % elements_mpi)
-         self % MLIter(1,ML_FID_MPI)           = size(mesh % faces_mpi)
-         self % MLIter(1,ML_EIDN_MPI)          = size(mesh % elements_mpi)
-         self % MLIter(1,ML_FIDN_MPI)          = size(mesh % faces_mpi)
-         self % MLIter_eID_MPI        = mesh % elements_mpi
-         self % MLIter_fID_MPI        = mesh % faces_mpi
-         self % MLIter_eIDN_MPI       = mesh % elements_mpi
-         self % MLIter_fIDN_MPI       = mesh % faces_mpi
-         self % MPIfaceRemoteLevel    = 0
+         allocate(self % MPIfaceRemoteLevel(0:ML_MAXDEPTH, size(mesh % faces)))
+         self % MPIfaceRemoteLevel = 0
       end if
 #endif
 
@@ -6972,30 +7003,20 @@ call elementMPIList % destruct
       real (kind=RP)                , intent(in)      :: maxCFLInterf
 
       !-local variable-----------------------------------------
-      integer          :: eID, level, levelOld, i, j, fID
-      integer          :: nInterior, nBoundary, nFace, nMPIface
-      integer, allocatable :: Level_eID(:), Level_eID_wN(:), Level_eID_wN_BUFF(:)
-      integer, allocatable :: faceFlag(:,:)
-      integer          :: iterations(self%nLevel+1,ML_NCOLUMNS)
+      integer          :: eID, level, i, j, d, fID, nb, lev
       integer          :: ierr                     ! Error for MPI calls
       real(kind=RP)    :: dtRatio, cfl
       real(kind=RP)    :: maxc, minc
       real(kind=RP)    :: cfl_cutoff(self%nLevel-1)
-      integer, allocatable :: counterOMP(:,:), counterOMPN(:,:)
+      integer, allocatable :: counterOMP(:,:)
 !
 !     Initialize
 !     ------------------------------------------------------------
       dtRatio = 2.5_RP ! ratio of the CFL cut-offs of consecutive levels (the RK3 sub-step ratio is 12/5 = 2.4)
       self % CFL_CutOff = CFL_Cut
-      self % MLIter = 0
 
-      allocate(counterOMP(self%nLevel,mesh % no_of_elements), counterOMPN (self%nLevel,mesh % no_of_elements))
-      allocate(Level_eID(mesh % no_of_elements), Level_eID_wN(mesh % no_of_elements), Level_eID_wN_BUFF(mesh % no_of_elements))
-      allocate(faceFlag(size(mesh % faces),2))
+      allocate(counterOMP(self%nLevel,mesh % no_of_elements))
       counterOMP   = 0
-      counterOMPN  = 0
-      Level_eID    = 0
-      Level_eID_wN = 0
 
       cfl_cutoff(1) = self % CFL_CutOff
 
@@ -7005,7 +7026,7 @@ call elementMPIList % destruct
 !
 !     Determine the level of each element
 !     ------------------------------------------------------------
-!$omp parallel shared(self,mesh,CFL_Cut, dtRatio, counterOMP, counterOMPN, maxCFLInterf, cfl_cutoff, Level_eID, Level_eID_wN) default(private)
+!$omp parallel shared(self,mesh,CFL_Cut, dtRatio, counterOMP, maxCFLInterf, cfl_cutoff) default(private)
 !$omp do schedule(runtime)
       do eID = 1, SIZE(mesh % elements)
          ! Level from the CFL cut-offs, at most nLevel
@@ -7028,131 +7049,50 @@ call elementMPIList % destruct
          counterOMP(level,eID) = 1
          mesh % elements(eID) % MLevel   = level
          mesh % elements(eID) % MLevelwN = level
-         Level_eID(eID) = level
       end do
 !$omp end do
 !$omp end parallel
-      counterOMPN = counterOMP
-      Level_eID_wN= Level_eID
       ! Neighbour promotion: the neighbours of a level-L element get at least level L-1
       do i=self%nLevel, 2, -1
-         call MultiLevel_RK_CheckNeighbour(self, mesh, i, Level_eID, Level_eID_wN, counterOMP, counterOMPN)
+         call MultiLevel_RK_CheckNeighbour(self, mesh, i, counterOMP)
       end do
-      Level_eID_wN_BUFF = Level_eID_wN
-      ! Sort the elements by level, highest first, without and with the neighbour promotion (stable)
-      call mergeSortDescendInt(Level_eID,self % MLIter_eID)
-      call mergeSortDescendInt(Level_eID_wN,self % MLIter_eIDN)
-
       do i = 1, self % nLevel
-         self % MLIter(i,ML_EID) = sum(counterOMP(i:self % nLevel,:))    ! Elements
          self % ML_Level(i) = sum(counterOMP(i,:))
-         self % MLIter(i,ML_EIDN) = sum(counterOMPN(i:self % nLevel,:))   ! Elements + neighbours
       end do
+      deallocate(counterOMP)
 
-      deallocate(counterOMP, counterOMPN)
-
-      ! Faces of the sorted elements, highest level first, and their counts per level
-      nInterior=0
-      nBoundary=0
-      levelOld = self % nLevel
-      faceFlag = 0
-      nFace = 0
-      nMPIface = 0
-
-      do i = 1, self % MLIter(1,ML_EID)
-         eID   = self % MLIter_eID(i)
-         level = Level_eID (i)
-
-         if (level .ne. levelOld) then
-            self % MLIter(1:levelOld,ML_FID) = nFace
-            self % MLIter(1:levelOld,ML_FID_INTERIOR) = nInterior
-            self % MLIter(1:levelOld,ML_FID_BOUNDARY) = nBoundary
-            self % MLIter(1:levelOld,ML_FID_MPI) = nMPIface
-            levelOld = level
-         end if
-
-         ! Interior, boundary or MPI face
-         do j=1,6
-            fID    = mesh % elements(eID) % faceIDs(j)
-
-            ! Order of faceID from highest to lowest level
-            if (faceFlag(fID,1).eq.0) then
-               nFace = nFace+1
-               self % MLIter_fID(nFace) = fID
-               faceFlag(fID,1) = 1
-            end if
-            ! Interior and boundary faces are only counted here: their lists are filtered from the sorted MLIter_fID below
-            if (mesh % faces(fID) % FaceType .eq. HMESH_INTERIOR) then
-               if (faceFlag(fID,2).eq.0) then
-                  nInterior = nInterior+1
-                  faceFlag(fID,2) = 1
+      ! Halo depth levels; across MPI faces the neighbour's level comes from the exchange
+      do eID = 1, mesh % no_of_elements
+         self % depthLevel(0,eID) = mesh % elements(eID) % MLevel
+         self % depthLevel(1,eID) = mesh % elements(eID) % MLevelwN
+      end do
+      do d = 2, ML_MAXDEPTH
+         call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
+         do eID = 1, mesh % no_of_elements
+            lev = self % depthLevel(d-1,eID)
+            do j = 1, 6
+               fID = mesh % elements(eID) % faceIDs(j)
+               if ( mesh % faces(fID) % faceType .eq. HMESH_MPI ) then
+                  if ( allocated(self % MPIfaceRemoteLevel) ) lev = max(lev, self % MPIfaceRemoteLevel(d-1,fID))
+               else
+                  nb = mesh % faces(fID) % elementIDs(1)
+                  if ( nb .eq. eID ) nb = mesh % faces(fID) % elementIDs(2)
+                  if ( nb .gt. 0 ) lev = max(lev, self % depthLevel(d-1,nb))    ! 0 (HMESH_NONE) on boundary faces
                end if
-            elseif (mesh % faces(fID) % FaceType .eq. HMESH_BOUNDARY) then
-               nBoundary = nBoundary+1
-            elseif (mesh % faces(fID) % FaceType .eq. HMESH_MPI) then
-               nMPIface = nMPIface + 1
-               self % MLIter_fID_MPI(nMPIface) = fID
-            end if
+            end do
+            self % depthLevel(d,eID) = lev
          end do
       end do
-      self % MLIter(1:level,ML_FID) = nFace
-      self % MLIter(1:level,ML_FID_INTERIOR) = nInterior
-      self % MLIter(1:level,ML_FID_BOUNDARY) = nBoundary
-      self % MLIter(1:level,ML_FID_MPI) = nMPIface
+      call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
 
-      ! Elements without MPI faces (sequential): counts per level
-      do i = 1, size(mesh % elements_sequential)
-         eID = mesh % elements_sequential(i)
-         Level_eID(i) = mesh % elements(eID) % MLevel
-         Level_eID_wN(i) = Level_eID_wN_BUFF(eID)
-         self % MLIter(1:Level_eID(i),ML_EID_SEQ) = self % MLIter(1:Level_eID(i),ML_EID_SEQ)+1
-         self % MLIter(1:Level_eID_wN(i),ML_EIDN_SEQ) = self % MLIter(1:Level_eID_wN(i),ML_EIDN_SEQ)+1
+      do d = 0, ML_MAXDEPTH
+         call buildDepthLists(self % depthLevel(d,:), self % depth(d))
       end do
-      ! The stable sort of MLIter_eID/eIDN already leaves each level in ascending eID, and elements_sequential is
-      ! ascending, so filtering gives the same lists as sorting them
-      call filterElements(self % MLIter_eID , .false., self % MLIter_eID_Seq)
-      call filterElements(self % MLIter_eIDN, .false., self % MLIter_eIDN_Seq)
 
-      ! Sort fID for better memory access. Each level's interior/boundary faces are the faces of that level's
-      ! fID block, so they are filtered from the sorted list
-      iterations = 0
-      iterations(1:self%nLevel,:)=self % MLIter
-      do i=self % nLevel, 1, -1
-         call mergeSortAscendInt(self % MLIter_fID(iterations(i+1,ML_FID)+1:iterations(i,ML_FID)))
-      end do
-      nInterior = 0
-      nBoundary = 0
-      do i = 1, self % MLIter(1,ML_FID)
-         fID = self % MLIter_fID(i)
-         if (mesh % faces(fID) % FaceType .eq. HMESH_INTERIOR) then
-            nInterior = nInterior + 1
-            self % MLIter_fID_Interior(nInterior) = fID
-         elseif (mesh % faces(fID) % FaceType .eq. HMESH_BOUNDARY) then
-            nBoundary = nBoundary + 1
-            self % MLIter_fID_Boundary(nBoundary) = fID
-         end if
-      end do
+      ! Number of elements per level over all ranks
       self % ML_GlobalLevel = self % ML_Level
-
-      call faceListsByLevelwN(mesh % faces_interior, self % MLIter_fIDN_Interior, 11)
-      call faceListsByLevelwN(mesh % faces_boundary, self % MLIter_fIDN_Boundary, 12)
-
-! Elements with MPI faces: counts per level and lists; number of elements per level over all ranks
 #ifdef _HAS_MPI_
       if ( MPI_Process % doMPIAction ) then
-         do i = 1, size(mesh % elements_mpi)
-            eID = mesh % elements_mpi(i)
-            Level_eID(i) = mesh % elements(eID) % MLevel
-            Level_eID_wN(i) = Level_eID_wN_BUFF(eID)
-            self % MLIter(1:Level_eID(i),ML_EID_MPI) = self % MLIter(1:Level_eID(i),ML_EID_MPI)+1
-            self % MLIter(1:Level_eID_wN(i),ML_EIDN_MPI) = self % MLIter(1:Level_eID_wN(i),ML_EIDN_MPI)+1
-         end do
-         call filterElements(self % MLIter_eID , .true., self % MLIter_eID_MPI)
-         call filterElements(self % MLIter_eIDN, .true., self % MLIter_eIDN_MPI)
-         call faceListsByLevelwN(mesh % faces_mpi, self % MLIter_fIDN_MPI, 13)
-         call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
-
-         ! Number of elements per level over all ranks
          call mpi_allreduce(self % ML_Level(1:self%nLevel), self % ML_GlobalLevel(1:self%nLevel), self%nLevel, MPI_INT, MPI_SUM, &
                            MPI_COMM_WORLD, ierr)
       end if
@@ -7197,49 +7137,80 @@ call elementMPIList % destruct
 
    contains
 
-   subroutine filterElements(sorted, shared, filtered)
-      integer, intent(in)  :: sorted(:)
-      logical, intent(in)  :: shared
-      integer, intent(out) :: filtered(:)
-      integer :: k, n
+   ! Lists of one halo depth, from the level of every element at that depth
+   subroutine buildDepthLists(levels, lists)
+      integer,               intent(in)    :: levels(:)
+      type(MLRK_DepthLists), intent(inout) :: lists
+      integer, allocatable :: key(:), faceLevel(:)
+      integer :: k, f, e(2)
+
+      key = levels
+      lists % eID = [(k, k=1,size(levels))]
+      call mergeSortDescendInt(key, lists % eID)    ! stable: ascending eID within a level
+      lists % n = 0
+      do k = 1, size(levels)
+         lists % n(1:levels(k),ML_E) = lists % n(1:levels(k),ML_E) + 1
+      end do
+      call filterElements(lists % eID, levels, .false., lists % eID_Seq, lists % n(:,ML_E_SEQ))
+
+      ! A face is in the level-L lists when one of its local elements is
+      allocate(faceLevel(size(mesh % faces)))
+      do f = 1, size(mesh % faces)
+         e = mesh % faces(f) % elementIDs
+         faceLevel(f) = 0
+         if (e(1) > 0) faceLevel(f) = levels(e(1))
+         if (e(2) > 0) faceLevel(f) = max(faceLevel(f), levels(e(2)))
+      end do
+      call filterFaces([(f, f=1,size(mesh % faces))], faceLevel, lists % fID, lists % n(:,ML_F))
+      call filterFaces(mesh % faces_interior, faceLevel, lists % fID_Interior, lists % n(:,ML_F_INTERIOR))
+      call filterFaces(mesh % faces_boundary, faceLevel, lists % fID_Boundary, lists % n(:,ML_F_BOUNDARY))
+#ifdef _HAS_MPI_
+      if ( MPI_Process % doMPIAction ) then
+         call filterElements(lists % eID, levels, .true., lists % eID_MPI, lists % n(:,ML_E_MPI))
+         call filterFaces(mesh % faces_mpi, faceLevel, lists % fID_MPI, lists % n(:,ML_F_MPI))
+      end if
+#endif
+   end subroutine buildDepthLists
+
+   ! The elements of sorted with (shared) or without MPI faces, in the same order, and their counts per level
+   subroutine filterElements(sorted, levels, shared, filtered, counts)
+      integer, intent(in)    :: sorted(:), levels(:)
+      logical, intent(in)    :: shared
+      integer, intent(out)   :: filtered(:)
+      integer, intent(inout) :: counts(:)
+      integer :: k, n, eID
       n = 0
       do k = 1, size(sorted)
-         if (mesh % elements(sorted(k)) % hasSharedFaces .eqv. shared) then
+         eID = sorted(k)
+         if (mesh % elements(eID) % hasSharedFaces .eqv. shared) then
             n = n + 1
-            filtered(n) = sorted(k)
+            filtered(n) = eID
+            counts(1:levels(eID)) = counts(1:levels(eID)) + 1
          end if
       end do
    end subroutine filterElements
 
-   ! A face is in the level-L list when one of its local elements has MLevelwN >= L
-   subroutine faceListsByLevelwN(faceIDs, list, col)
-      integer, intent(in)  :: faceIDs(:)
-      integer, intent(out) :: list(:)
-      integer, intent(in)  :: col
-      integer, allocatable :: faceLevel(:)
-      integer :: k, n, lvl, e(2)
-      allocate(faceLevel(size(faceIDs)))
-      do k = 1, size(faceIDs)
-         e = mesh % faces(faceIDs(k)) % elementIDs
-         faceLevel(k) = 0
-         if (e(1) > 0) faceLevel(k) = Level_eID_wN_BUFF(e(1))
-         if (e(2) > 0) faceLevel(k) = max(faceLevel(k), Level_eID_wN_BUFF(e(2)))
-      end do
+   ! The candidate faces sorted by level, highest first (candidate order within a level), and their counts per level
+   subroutine filterFaces(candidates, faceLevel, list, counts)
+      integer, intent(in)    :: candidates(:), faceLevel(:)
+      integer, intent(out)   :: list(:)
+      integer, intent(inout) :: counts(:)
+      integer :: k, n, lvl
       n = 0
       do lvl = self % nLevel, 1, -1
-         do k = 1, size(faceIDs)
-            if (faceLevel(k) .eq. lvl) then
+         do k = 1, size(candidates)
+            if (faceLevel(candidates(k)) .eq. lvl) then
                n = n + 1
-               list(n) = faceIDs(k)
+               list(n) = candidates(k)
             end if
          end do
-         self % MLIter(lvl,col) = n
+         counts(lvl) = n
       end do
-   end subroutine faceListsByLevelwN
+   end subroutine filterFaces
 
    end subroutine MultiLevel_RK_Update
 !------------------------------------------------------------------------
-!  Levels of the elements across the MPI faces, used to exchange only the faces needed at each level
+!  Halo depth levels of the elements across the MPI faces, used to exchange only the faces needed at each level
 !------------------------------------------------------------------------
    subroutine MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
       implicit none
@@ -7250,6 +7221,7 @@ call elementMPIList % destruct
          integer, allocatable :: send(:), recv(:)
       end type levelBuffer_t
       integer :: k, domain, mpifID, fID, eID, nFaces, nShared, ierr
+      integer, parameter :: nv = ML_MAXDEPTH + 1
       integer, allocatable :: reqs(:)
       type(levelBuffer_t), allocatable :: buffers(:)
 
@@ -7263,9 +7235,9 @@ call elementMPIList % destruct
       do k = 1, nShared
          domain = mesh % MPIfaces % listDomain(k)
          nFaces = mesh % MPIfaces % faces(domain) % no_of_faces
-         allocate(buffers(k) % send(2*nFaces), buffers(k) % recv(2*nFaces))
+         allocate(buffers(k) % send(nv*nFaces), buffers(k) % recv(nv*nFaces))
          if ( nFaces > 0 ) then
-            call mpi_irecv(buffers(k) % recv, 2*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(k), ierr)
+            call mpi_irecv(buffers(k) % recv, nv*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(k), ierr)
          end if
       end do
       do k = 1, nShared
@@ -7275,16 +7247,16 @@ call elementMPIList % destruct
          do mpifID = 1, nFaces
             fID = mesh % MPIfaces % faces(domain) % faceIDs(mpifID)
             eID = mesh % faces(fID) % elementIDs(mesh % MPIfaces % faces(domain) % elementSide(mpifID))
-            buffers(k) % send(2*mpifID-1:2*mpifID) = [mesh % elements(eID) % MLevel, mesh % elements(eID) % MLevelwN]
+            buffers(k) % send(nv*(mpifID-1)+1:nv*mpifID) = self % depthLevel(:,eID)
          end do
-         call mpi_isend(buffers(k) % send, 2*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(nShared+k), ierr)
+         call mpi_isend(buffers(k) % send, nv*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(nShared+k), ierr)
       end do
       call mpi_waitall(2*nShared, reqs, MPI_STATUSES_IGNORE, ierr)
       do k = 1, nShared
          domain = mesh % MPIfaces % listDomain(k)
          do mpifID = 1, mesh % MPIfaces % faces(domain) % no_of_faces
             fID = mesh % MPIfaces % faces(domain) % faceIDs(mpifID)
-            self % MPIfaceRemoteLevel(:,fID) = buffers(k) % recv(2*mpifID-1:2*mpifID)
+            self % MPIfaceRemoteLevel(:,fID) = buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID)
          end do
       end do
 #endif
@@ -7292,16 +7264,13 @@ call elementMPIList % destruct
 !------------------------------------------------------------------------
 !  Neighbour promotion
 !------------------------------------------------------------------------
-   subroutine MultiLevel_RK_CheckNeighbour(self, mesh, level, Level_eID, Level_eID_wN, counterOMP, counterOMPN)
+   subroutine MultiLevel_RK_CheckNeighbour(self, mesh, level, counterOMP)
       implicit none
       !-arguments-----------------------------------------
       type(MultiLevel_RK)  , intent(inout)   :: self
       type (HexMesh)                         :: mesh
       integer              , intent(in)      :: level
-      integer              , intent(inout)   :: Level_eID(mesh % no_of_elements)
-      integer              , intent(inout)   :: Level_eID_wN(mesh % no_of_elements)
       integer              , intent(inout)   :: counterOMP(self % nLevel, mesh % no_of_elements)
-      integer              , intent(inout)   :: counterOMPN(self % nLevel, mesh % no_of_elements)
 
       integer              :: eID, i, fID, nb
       logical              :: hasNeighbourAtLevel, haveRemote
@@ -7311,11 +7280,12 @@ call elementMPIList % destruct
       allocate(levelOld(mesh % no_of_elements))
       do eID = 1, mesh % no_of_elements
          levelOld(eID) = mesh % elements(eID) % MLevel
+         self % depthLevel(0,eID) = levelOld(eID)
       end do
       call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
       haveRemote = allocated(self % MPIfaceRemoteLevel)
 
-!$omp parallel shared(self,mesh,levelOld,haveRemote, counterOMP, counterOMPN, Level_eID, Level_eID_wN, level) default(private)
+!$omp parallel shared(self,mesh,levelOld,haveRemote, counterOMP, level) default(private)
 !$omp do schedule(runtime)
       ! Neighbouring elements of elements with level N will have at least level N-1
       do eID =1, SIZE(mesh % elements)
@@ -7325,7 +7295,7 @@ call elementMPIList % destruct
                fID = mesh % elements(eID) % faceIDs(i)
                if ( mesh % faces(fID) % faceType .eq. HMESH_MPI ) then
                   if ( haveRemote ) then
-                     if ( self % MPIfaceRemoteLevel(1,fID) .eq. level ) hasNeighbourAtLevel = .true.
+                     if ( self % MPIfaceRemoteLevel(0,fID) .eq. level ) hasNeighbourAtLevel = .true.
                   end if
                else
                   if ( mesh % faces(fID) % elementIDs(1) .eq. eID ) then
@@ -7339,16 +7309,10 @@ call elementMPIList % destruct
                end if
             end do
             if (hasNeighbourAtLevel) then
-               associate(element => mesh % elements(eID))
-                  element % MLevel = level-1
-                  counterOMP (:,eID) = 0
-                  counterOMP (level-1,eID) = 1
-                  element % MLevelwN = level
-                  Level_eID_wN(eID)  = level
-                  Level_eID(eID) = element % MLevel
-                  counterOMPN (:,eID)= 0
-                  counterOMPN (level,eID) = 1
-               end associate
+               mesh % elements(eID) % MLevel   = level-1
+               counterOMP (:,eID) = 0
+               counterOMP (level-1,eID) = 1
+               mesh % elements(eID) % MLevelwN = level
             end if
          end if
       end do
@@ -7426,26 +7390,22 @@ call elementMPIList % destruct
       implicit none
       !-arguments-----------------------------------------
       class(MultiLevel_RK), target  , intent(inout)   :: self
+      integer :: d
 
       if( allocated(self % ML_GlobalLevel) ) deallocate(self % ML_GlobalLevel)
       if( allocated(self % ML_Level))        deallocate(self % ML_Level)
-      if( allocated(self % MLIter) )         deallocate(self % MLIter)
-      if( allocated(self % MLIter_eID) )     deallocate(self % MLIter_eID)
-      if( allocated(self % MLIter_fID) )     deallocate(self % MLIter_fID)
-      if( allocated(self % MLIter_fID_Interior))  deallocate(self % MLIter_fID_Interior)
-      if( allocated(self % MLIter_fID_Boundary) ) deallocate(self % MLIter_fID_Boundary)
-      if( allocated(self % MLIter_fID_MPI) )  deallocate(self % MLIter_fID_MPI)
-      if( allocated(self % MLIter_eID_Seq) )  deallocate(self % MLIter_eID_Seq)
-      if( allocated(self % MLIter_eIDN) )     deallocate(self % MLIter_eIDN)
-      if( allocated(self % MLIter_eIDN_Seq) ) deallocate(self % MLIter_eIDN_Seq)
-      if( allocated(self % MLIter_fIDN_Interior) ) deallocate(self % MLIter_fIDN_Interior)
-      if( allocated(self % MLIter_fIDN_Boundary) ) deallocate(self % MLIter_fIDN_Boundary)
-
-      if( allocated(self % MLIter_eID_MPI)  ) deallocate(self % MLIter_eID_MPI)
-      if( allocated(self % MLIter_fID_MPI)  ) deallocate(self % MLIter_fID_MPI)
-      if( allocated(self % MLIter_eIDN_MPI) ) deallocate(self % MLIter_eIDN_MPI)
-      if( allocated(self % MLIter_fIDN_MPI) ) deallocate(self % MLIter_fIDN_MPI)
+      if( allocated(self % depthLevel) )     deallocate(self % depthLevel)
       if( allocated(self % MPIfaceRemoteLevel) ) deallocate(self % MPIfaceRemoteLevel)
+      do d = 0, ML_MAXDEPTH
+         if( allocated(self % depth(d) % n) )            deallocate(self % depth(d) % n)
+         if( allocated(self % depth(d) % eID) )          deallocate(self % depth(d) % eID)
+         if( allocated(self % depth(d) % eID_Seq) )      deallocate(self % depth(d) % eID_Seq)
+         if( allocated(self % depth(d) % eID_MPI) )      deallocate(self % depth(d) % eID_MPI)
+         if( allocated(self % depth(d) % fID) )          deallocate(self % depth(d) % fID)
+         if( allocated(self % depth(d) % fID_Interior) ) deallocate(self % depth(d) % fID_Interior)
+         if( allocated(self % depth(d) % fID_Boundary) ) deallocate(self % depth(d) % fID_Boundary)
+         if( allocated(self % depth(d) % fID_MPI) )      deallocate(self % depth(d) % fID_MPI)
+      end do
 
    end subroutine MultiLevel_RK_Destruct
 !

@@ -1,0 +1,66 @@
+!
+!  APE plane wave in a periodic box with a uniform mean flow oblique to the wave.
+!  Exact solution in SETUP/ProblemFile.f90 (initial condition and final check).
+!
+!  The mesh is generated before the run (as in the CI):
+!     "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 6 6 1 \
+!            --xlim 0 1 --ylim 0 1 --zlim 0 0.2 -o MESH/PlaneWave.msh
+!
+Flow equations        = "APE"
+mesh file name        = "MESH/PlaneWave.msh"
+Polynomial order      = 4
+Discretization nodes  = Gauss
+
+simulation type       = "time-accurate"
+time integration      = "explicit"
+dt                    = 1.0d-3
+final time            = 1.0d0
+Number of time steps  = 100000
+Output Interval       = 100
+Convergence tolerance = 1.d-10
+
+solution file name    = "RESULTS/PlaneWave.hsol"
+restart               = .false.
+restart file name     = "RESULTS/PlaneWave.hsol"
+save gradients with solution = .false.
+
+riemann solver        = "exact"
+partitioning          = "SFC"
+!
+!  Uniform base flow [rho0, U0, V0, W0, p0, c0^2] (must match SETUP/ProblemFile.f90);
+!  p0 does not enter the APE fluxes
+!
+base solver           = "mu"
+reference velocity (m/s) = 1.0
+qBase                 = "uniform"
+qBase vector          = [1.0, 0.3, -0.2, 0.0, 1.0, 1.0]
+
+#define boundary front
+   type = periodic
+   coupled boundary = back
+#end
+
+#define boundary back
+   type = periodic
+   coupled boundary = front
+#end
+
+#define boundary left
+   type = periodic
+   coupled boundary = right
+#end
+
+#define boundary right
+   type = periodic
+   coupled boundary = left
+#end
+
+#define boundary top
+   type = periodic
+   coupled boundary = bottom
+#end
+
+#define boundary bottom
+   type = periodic
+   coupled boundary = top
+#end

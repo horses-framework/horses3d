@@ -68,7 +68,7 @@ module EllipticBR1
 
       end subroutine BR1_Describe
 
-      subroutine BR1_ComputeGradient(self, nEqn, nGradEqn, mesh, time, GetGradients, HO_Elements, element_mask, Level)
+      subroutine BR1_ComputeGradient(self, nEqn, nGradEqn, mesh, time, GetGradients, HO_Elements, element_mask, Level, Depth_)
          use HexMeshClass
          use PhysicsStorage
          use Physics
@@ -81,13 +81,14 @@ module EllipticBR1
          logical, intent(in), optional    :: HO_Elements
          logical, intent(in), optional    :: element_mask(:)
 		 integer, intent(in), optional    :: Level
+         integer, intent(in), optional    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          integer                :: i, j, k
-         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel
+         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel, Depth
          logical                :: set_mu
          logical                :: HOElements
          logical                :: compute_element
@@ -129,9 +130,11 @@ module EllipticBR1
       else
 	  	 if (present(Level)) then
 			 locLevel=Level
+			 Depth = 1
+			 if (present(Depth_)) Depth = Depth_
 !$omp do schedule(runtime) private(eID)
-			 do iEl = 1 , mesh % MLRK % MLIter(locLevel,ML_EIDN) 
-				eID = mesh % MLRK % MLIter_eIDN(iEl)
+			 do iEl = 1 , mesh % MLRK % depth(Depth) % n(locLevel,ML_E) 
+				eID = mesh % MLRK % depth(Depth) % eID(iEl)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = element_mask(eID)
 				
@@ -140,7 +143,7 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do nowait
-             call self % LiftGradients(nEqn, nGradEqn, mesh, time, GetGradients, element_mask, locLevel)
+             call self % LiftGradients(nEqn, nGradEqn, mesh, time, GetGradients, element_mask, locLevel, Depth)
          else
 !$omp do schedule(runtime) private(eID)
 			 do iEl = 1 , size(mesh % elements)
@@ -165,7 +168,7 @@ module EllipticBR1
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////
 !
-      subroutine BR1_LiftGradients(self, nEqn, nGradEqn, mesh, time, GetGradients, element_mask, Level)
+      subroutine BR1_LiftGradients(self, nEqn, nGradEqn, mesh, time, GetGradients, element_mask, Level, Depth_)
 !
          use HexMeshClass
          use RotaryFaceRotations
@@ -179,13 +182,14 @@ module EllipticBR1
          procedure(GetGradientValues_f)   :: GetGradients
          logical, intent(in), optional    :: element_mask(:)
 		 integer, intent(in), optional        :: Level
+         integer, intent(in), optional        :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
          integer                :: i, j, k
-         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel
+         integer                :: eID , fID , dimID , eqID, fIDs(6), iFace, iEl, locLevel, Depth
          logical                :: compute_element
          logical, allocatable   :: face_mask(:)
 
@@ -205,14 +209,16 @@ module EllipticBR1
 		
 		 if (present(Level)) then
             locLevel = Level
+            Depth = 1
+            if (present(Depth_)) Depth = Depth_
 !
 !        *******************************************
 !        Compute Riemann solvers of non-shared faces
 !        *******************************************
 !
 !$omp do schedule(runtime) private(fID)
-			 do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FIDN_INTERIOR)
-				fID = mesh % MLRK % MLIter_fIDN_Interior(iFace)
+			 do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_INTERIOR)
+				fID = mesh % MLRK % depth(Depth) % fID_Interior(iFace)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = face_mask(fID)
 				
@@ -223,8 +229,8 @@ module EllipticBR1
 !$omp end do nowait
 
 !$omp do schedule(runtime) private(fID)
-			 do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FIDN_BOUNDARY)
-				fID = mesh % MLRK % MLIter_fIDN_Boundary(iFace)
+			 do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_BOUNDARY)
+				fID = mesh % MLRK % depth(Depth) % fID_Boundary(iFace)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = face_mask(fID)
 				
@@ -234,11 +240,11 @@ module EllipticBR1
 			 end do
 !$omp end do 
 
-         call RotateBackRotaryFacesGradientFlux(mesh, mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR), mesh % MLRK % MLIter_fID_Interior(1:mesh % MLRK % MLIter(locLevel,ML_FID_INTERIOR)))
+         call RotateBackRotaryFacesGradientFlux(mesh, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_INTERIOR), mesh % MLRK % depth(Depth) % fID_Interior(1:mesh % MLRK % depth(Depth) % n(locLevel,ML_F_INTERIOR)))
 !
 !$omp do schedule(runtime) private(eID)
-			 do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EIDN_SEQ) 
-				eID = mesh % MLRK % MLIter_eIDN_Seq(iEl)
+			 do iEl = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_E_SEQ) 
+				eID = mesh % MLRK % depth(Depth) % eID_Seq(iEl)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = element_mask(eID)
 				
@@ -263,7 +269,7 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do
-         call RotateRotaryFacesGradients(mesh, mesh % MLRK % MLIter_eIDN_Seq(1:mesh % MLRK % MLIter(locLevel,ML_EIDN_SEQ)))
+         call RotateRotaryFacesGradients(mesh, mesh % MLRK % depth(Depth) % eID_Seq(1:mesh % MLRK % depth(Depth) % n(locLevel,ML_E_SEQ)))
 
 #ifdef _HAS_MPI_
 !$omp single
@@ -274,15 +280,15 @@ module EllipticBR1
          call RotateRotaryMPIFacesSolution(mesh)
 
 !$omp do schedule(runtime) private(fID)
-			 do iFace = 1, mesh % MLRK % MLIter(locLevel,ML_FIDN_MPI)
-				fID = mesh % MLRK % MLIter_fIDN_MPI(iFace)
+			 do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_MPI)
+				fID = mesh % MLRK % depth(Depth) % fID_MPI(iFace)
 				call BR1_ComputeMPIFaceAverage(self, mesh % faces(fID), nEqn, nGradEqn, GetGradients)
 			 end do
 !$omp end do 
 !
 !$omp do schedule(runtime) private(eID) 
-			 do iEl = 1, mesh % MLRK % MLIter(locLevel,ML_EIDN_MPI)
-				eID = mesh % MLRK % MLIter_eIDN_MPI(iEl)
+			 do iEl = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_E_MPI)
+				eID = mesh % MLRK % depth(Depth) % eID_MPI(iEl)
 				associate(e => mesh % elements(eID))
 	!
 	!           Add the surface integrals
@@ -301,7 +307,7 @@ module EllipticBR1
 				end associate
 			 end do
 !$omp end do
-         call RotateRotaryFacesGradients(mesh, mesh % MLRK % MLIter_eIDN_MPI(1:mesh % MLRK % MLIter(locLevel,ML_EIDN_MPI)))
+         call RotateRotaryFacesGradients(mesh, mesh % MLRK % depth(Depth) % eID_MPI(1:mesh % MLRK % depth(Depth) % n(locLevel,ML_E_MPI)))
 #endif
          else
 !
