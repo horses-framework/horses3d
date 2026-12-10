@@ -501,6 +501,64 @@ jobs:
           mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p331.control
         if: '!cancelled()'
 
+#
+# 10) Density pulse through a sliding mesh, MPI strategies 1 and 2
+# ----------------------------------------------------------------
+#    The meshes are generated from the horses3d-meshes repository (see the top of the file).
+#    The partition is set by the problem file (custom policy), so the strategy does not
+#    depend on METIS. Strategy 2 only accepts an isotropic order on the interface.
+#
+      - name: Build DensityPulse_Sliding (Euler)
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding strategy 1, axis x, p=(2,2,1)
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          for a in x y z; do "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/circle-sliding/circle_sliding_$a.py" -o MESH/circle_sliding_$a.msh; done
+          mpiexec -n 3 ./horses3d.ns Sliding_S1_x_p221.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding strategy 1, axis y, p=(2,1,2)
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 3 ./horses3d.ns Sliding_S1_y_p212.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding strategy 1, axis z, p=2
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 3 ./horses3d.ns Sliding_S1_z_p222.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding strategy 2, axis x, p=3
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 2 ./horses3d.ns Sliding_S2_x_p333.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding strategy 2, axis y, p=2
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns Sliding_S2_y_p222.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding strategy 2, axis z, p=3
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns Sliding_S2_z_p333.control
+        if: '!cancelled()'
+
 ########################################################################
 #######                         NAVIER-STOKES                   ########
 ########################################################################
@@ -1317,6 +1375,49 @@ jobs:
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           mpiexec -n 4 ./horses3d.ns hMortars_MMS_p331.control
+        if: '!cancelled()'
+
+#
+# 42b) Density pulse through a sliding mesh (Navier-Stokes), MPI strategies 1 and 2
+# ---------------------------------------------------------------------------------
+#    Same problem file as the Euler case (symbolic link). Strategy 2 also exercises
+#    the gradient exchanges, which the Euler cases do not reach.
+#
+      - name: Build DensityPulse_Sliding (NS)
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (NS) strategy 1, axis z, BR1, p=(1,2,2)
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          for a in x y z; do "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/circle-sliding/circle_sliding_$a.py" -o MESH/circle_sliding_$a.msh; done
+          mpiexec -n 3 ./horses3d.ns SlidingNS_S1_z_BR1_p122.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (NS) strategy 1, axis x, IP, p=2
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 3 ./horses3d.ns SlidingNS_S1_x_IP_p222.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (NS) strategy 2, axis y, BR1, p=2
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns SlidingNS_S2_y_BR1_p222.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (NS) strategy 2, axis z, IP, p=3
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns SlidingNS_S2_z_IP_p333.control
         if: '!cancelled()'
 #
 # 43) Rotary periodic

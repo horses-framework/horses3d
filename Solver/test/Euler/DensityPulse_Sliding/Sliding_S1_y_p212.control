@@ -1,0 +1,75 @@
+!
+! Density pulse advected through a sliding mesh, see SETUP/ProblemFile.f90.
+! MPI strategy 1: the whole interface ring on one rank (custom partition, needs METIS).
+! Mesh: horses3d-meshes/circle-sliding/circle_sliding_y.py -> MESH/circle_sliding_y.msh
+!
+Flow equations        = "Euler"
+mesh file name        = "MESH/circle_sliding_y.msh"
+periodic relative tolerance = .true.
+
+Polynomial order i    = 2
+Polynomial order j    = 1
+Polynomial order k    = 2
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/Sliding_S1_y_p212.hsol"
+restart file name     = "RESULTS/Sliding_S1_y_p212.hsol"
+restart               = .false.
+
+! The sliding mesh only advances with explicit RK3 and a fixed dt.
+! 100 steps of 1.0d-3 rad turn the rotor past one sector (2*pi/80).
+simulation type       = time-accurate
+time integration      = explicit
+explicit method       = RK3
+dt                    = 5.0d-4
+final time            = 1.0
+Number of time steps  = 100
+Output Interval       = 20
+Convergence tolerance = 1.d-20
+
+mach number           = 0.5
+Reynolds number       = 0.0
+riemann solver        = roe
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+partitioning                = METIS
+partitioning regions policy = custom
+sliding test partition      = strategy 1
+
+#define SlidingMesh
+  center        = [0.0d0, 0.0d0]
+  radius        = 1.8000001d0   ! just above the mesh circle: some of its nodes are 1 ulp above 1.8
+  angle         = 1.0d-3
+  rotation axis = y
+#end
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end

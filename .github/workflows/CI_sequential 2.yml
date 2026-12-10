@@ -984,6 +984,70 @@ jobs:
         if: ('!cancelled()' && matrix.hdf5 == 'YES')
 
 #
+# 41) Density pulse through a sliding mesh (Euler)
+# ------------------------------------------------
+# The meshes are generated from the horses3d-meshes repository (see the top of the file).
+# Rotation axis x, y and z, isotropic and anisotropic orders. The MPI cases are in CI_parallel.
+#
+      - name: Build DensityPulse_Sliding (Euler)
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (Euler) axis x, p=2
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          for a in x y z; do "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/circle-sliding/circle_sliding_$a.py" -o MESH/circle_sliding_$a.msh; done
+          ./horses3d.ns Sliding_seq_x_p222.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (Euler) axis y, p=(2,2,1)
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns Sliding_seq_y_p221.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (Euler) axis z, p=(1,2,2)
+        working-directory: ./Solver/test/Euler/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns Sliding_seq_z_p122.control
+        if: '!cancelled()'
+
+#
+# 42) Density pulse through a sliding mesh (Navier-Stokes)
+# --------------------------------------------------------
+# Same problem file as 41) (symbolic link). BR1 and IP.
+#
+      - name: Build DensityPulse_Sliding (NS)
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (NS) axis x, BR1, p=2
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          for a in x y; do "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/circle-sliding/circle_sliding_$a.py" -o MESH/circle_sliding_$a.msh; done
+          ./horses3d.ns SlidingNS_seq_x_BR1_p222.control
+        if: '!cancelled()'
+
+      - name: Run DensityPulse_Sliding (NS) axis y, IP, p=(2,2,1)
+        working-directory: ./Solver/test/NavierStokes/DensityPulse_Sliding
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns SlidingNS_seq_y_IP_p221.control
+        if: '!cancelled()'
+
+#
 # CHECK CODE COVERAGE
 # -------------------------
 
