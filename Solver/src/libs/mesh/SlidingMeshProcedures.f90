@@ -261,6 +261,8 @@ subroutine AdvanceSlidingMesh(mesh, numBFacePoints, nodes, useMPI, angle, rotate
       ! Connectivity
       if (.not. SM % active .and. SM % needsLocalSplit) then
          call mesh % SetConnectivitiesAndLinkFaces(nodes)
+      else if (.not. SM % active) then
+         call mesh % UpdateMPIFacesPolynomial()   ! DIAG: match the exchange inside SetConnectivitiesAndLinkFaces
       end if
 
       if (.not. SM % active) then
