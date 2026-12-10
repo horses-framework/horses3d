@@ -537,6 +537,8 @@ module SpatialDiscretization
                      associate ( e => mesh % elements(eID) ) 
                      do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                         if( e% isInsideBody(i,j,k) ) then
+                           ! points of moving STLs get no source, and Source is private and would hold a stale value
+                           Source = 0.0_RP
                            ! only without moving for now in INCNS
                            if( .not. mesh% IBM% stl(e% STL(i,j,k))% move ) then 
                               call mesh% IBM% SourceTerm( eID = eID, Q = e % storage % Q(:,i,j,k), Source = Source, wallfunction = .false. )
