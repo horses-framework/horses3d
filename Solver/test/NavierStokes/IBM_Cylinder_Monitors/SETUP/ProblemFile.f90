@@ -556,13 +556,13 @@ end module ProblemFileFunctions
                                                          1.6173675092573063E+01_RP, &
                                                          1.2226998467113392E+00_RP, &
                                                          7.3544854360374597E+02_RP ]
-            real(kind=RP), parameter :: monitorValues(7) = [ -3.9686931913551588E-03_RP, &
-                                                         -4.3759674429179026E-03_RP, &
+            real(kind=RP), parameter :: monitorValues(7) = [ -3.9568722512969244E-03_RP, &
+                                                         -4.3642701664366864E-03_RP, &
                                                          -1.2125610736426783E+02_RP, &
                                                          -6.3759267018519090E+01_RP, &
-                                                         -1.8501537438279641E+02_RP, &
-                                                         -6.6614555688737587E-02_RP, &
-                                                         -6.5212849170912690E-02_RP ]
+                                                         -1.8501537438279752E+02_RP, &
+                                                         -6.6614555688737809E-02_RP, &
+                                                         -6.5212849170913079E-02_RP ]
             character(len=20), parameter :: residualNames(5) = [ character(len=20) :: &
                  "Continuity", "X-Momentum", "Y-Momentum", "Z-Momentum", "Energy" ]
 
