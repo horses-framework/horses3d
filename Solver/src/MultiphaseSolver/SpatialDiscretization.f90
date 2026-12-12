@@ -971,7 +971,8 @@ module SpatialDiscretization
                            if( mesh % elements(eID) % isInsideBody(i,j,k) ) then
                               ! only without moving for now in MULTIPHASE
                               if( .not. mesh% IBM% stl(mesh % elements(eID) % STL(i,j,k))% move ) then 
-                                 call mesh% IBM% SourceTerm( eID = eID, Q = mesh % elements(eID) % storage % Q(:,i,j,k), Source = Source, wallfunction = .false. )
+                                 call mesh% IBM% SourceTerm( NCONS, eID, mesh % elements(eID) % geom% x(:,i,j,k), t, mesh% IBM% dt, &
+                                                             mesh % elements(eID) % storage % Q(:,i,j,k), mesh % elements(eID) % STL(i,j,k), Source )
                               end if 
                               mesh % elements(eID) % storage % QDot(:,i,j,k) = mesh % elements(eID) % storage % QDot(:,i,j,k) + Source
                            end if

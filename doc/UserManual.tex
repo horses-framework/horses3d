@@ -1462,29 +1462,28 @@ z span & \textit{REAL(2)}: The boundaries of the box in the z direction. & \text
 
 \chapter{Immersed boundary method}
 
-The immersed boundary is activated during the simulation if the following lines are specified in the control file:
+The immersed boundary method (IBM) is activated if the following block is specified in the control file:
 \begin{lstlisting}
 #define IBM
-   name                           = myIBM
    active                         = .true.
    penalization                   = 1.0d-6
    semi implicit                  = .false.
-   number of objects              = 5 
+   number of objects              = 5
    number of interpolation points = 15
    band region                    = .true.
-   band region coefficient        = 1.3
+   band region coefficient        = 1.5
    compute distance               = .true.
-   clip axis                      =  1
-   aab                            = .false.
-   describe                       = .true.
+   clip axis                      = 3
+   aab                            = .true.
    plot obb                       = .false.
    plot kdtree                    = .false.
-   plot mask                      = .true.
    plot band points               = .false.
 #end
 \end{lstlisting}
 
-A folder called 'IBM' must be created.
+A folder called \texttt{IBM} must exist in the case folder: the mask, the KD-tree and the bounding boxes are written there.
+
+Keywords are matched exactly (case and spaces are ignored), so a misspelt or abbreviated keyword is silently ignored and its default is used.
 
 \begin{longtable}{|p{4cm}|p{10cm}|p{2.2cm}|}
 \caption{Keywords for the immersed boundary method.} \label{tab:IBMtab} \\
@@ -1497,46 +1496,53 @@ A folder called 'IBM' must be created.
 \multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
 \endhead
 
-name & \textit{CHARACTER}: name assigned to immersed boundary method job &  \\ \hline
+active & \textit{LOGICAL}: When .TRUE., the immersed boundary method is active. & .FALSE. \\ \hline
 
-active & \textit{LOGICAL}: When .TRUE. the immersed boundary method is active. & .FALSE. \\ \hline
+penalization & \textit{REAL}: Value of the penalization parameter $\eta$. If it is not given, $\eta = \Delta t$ at every time step. & $\Delta t$ \\ \hline
 
-penalization & \textit{REAL}: Specifies the value of the penalization term, \textit{i.e.} \eta. & \Delta t \\ \hline
+penalization coeff & \textit{REAL}: Coefficient multiplying $\eta$ in the source term. & 1.0 \\ \hline
 
 semi implicit & \textit{LOGICAL}: The source term is treated in a semi-implicit manner. & .FALSE. \\ \hline
 
+implicit & \textit{LOGICAL}: The source term is treated implicitly in the explicit Runge-Kutta schemes. & .FALSE. \\ \hline
 
-number of objects & \textit{INTEGER}: Specifies the maximum number of objects inside a leaf of the KD-tree. & 5 \\ \hline
+number of objects & \textit{INTEGER}: Maximum number of objects (STL triangles) inside a leaf of the KD-tree. & 5 \\ \hline
 
-number of interpolation points & \textit{INTEGER}: Number of points used for the interpolation of the variables' values on the surface. It's needed for the computation of the forces.  & 15 \\ \hline
+number of interpolation points & \textit{INTEGER}: Number of band-region points used to interpolate the flow variables at a point of the surface. Needed for the forces and the wall function. & 15 \\ \hline
 
-band region & \textit{LOGICAL}: If it's true, the band region is computed, otherwise it is not. & .FALSE. \\ \hline
+interpolation & \textit{CHARACTER}: Interpolation used for the surface values: \texttt{idw} (inverse distance weighting) or \texttt{exp} (exponential). & idw \\ \hline
 
-band region coefficient  & \textit{INTEGER}: A region $n$-times the oriented bounding box is created (where $n$ is the band region coefficient): all the points inside this region belong to the band region. The band region's points are used for the interpolation. It must be greater then 1 and '\textit{band region}' must be .true. . & 1.5 \\ \hline
+band region & \textit{LOGICAL}: Compute the band region, the fluid points around the body used to interpolate surface values. Required by IBM surface monitors and by FSI bodies. & .FALSE. \\ \hline
 
-compute distance & \textit{LOGICAL}: If it's true, the distance between the points in the band region and the stl file is computed, otherwise it is not. If the distance is not required, turn it off since it is an expansive operation. & .FALSE. \\ \hline
+band region coefficient & \textit{REAL}: A box $n$ times the (oriented or axis-aligned) bounding box of the STL is created, where $n$ is this coefficient: the points inside it belong to the band region. & 2.0 \\ \hline
 
-clip axis  & \textit{INTEGER}: It's the axis along which the stl is cut. It is only needed if the forces are computed so that the integration of the variables is performed only on the portion of the stl surface lying inside the mesh. 1 corresponds to \textit{x-axis}, 2 with \textit{y-axis} and 3 with \textit{z-axis}&  0 \\ \hline
+compute distance & \textit{LOGICAL}: Compute the distance from the band-region points to the STL. It is an expensive operation; turn it off if not needed. & .FALSE. \\ \hline
 
-aab  & \textit{LOGICAL}: The Axis Aligned Box is computed instead of the Oriented Bounding box. It is recommended when '\textit{clip axis}' $\ne$ 0. & .FALSE. \\ \hline
+clip axis & \textit{INTEGER}: Axis along which the STL is clipped, so that surface integrals only use the part of the STL inside the mesh (useful in 2D cases). 1 is the x-axis, 2 the y-axis, 3 the z-axis; 0 disables clipping. & 0 \\ \hline
 
-describe & \textit{LOGICAL}: The immersed boundary parameters are printed on the screen. & .FALSE. \\ \hline
+aab & \textit{LOGICAL}: Use an axis-aligned box instead of the oriented bounding box. Recommended when \textit{clip axis} is not 0. & .FALSE. \\ \hline
 
-plot obb & \textit{LOGICAL}: The oriented-bounding box is plotted. & .FALSE. \\ \hline
+high order & \textit{LOGICAL}: Use the high-order IBM, which imposes the boundary state through a stencil along the surface normal. Sets \textit{compute distance} = .TRUE. & .FALSE. \\ \hline
 
-plot kdtree & \textit{LOGICAL}: The kd-tree is plotted. & .FALSE. \\ \hline
+2d axis & \textit{INTEGER}: For 2D cases, the axis normal to the plane of the flow (1, 2 or 3), used to compute the element size in the IBM source term. & none \\ \hline
 
-plot mask & \textit{LOGICAL}: The degrees of freedom belonging to the mask are plotted. & .FALSE. \\ \hline
+nx, ny, nz & \textit{INTEGER}: Polynomial order in x, y and z imposed on the elements inside the band-region box of the STLs. 0 keeps the order of the mesh. & 0 \\ \hline
 
-plot band points & \textit{LOGICAL}: The band region's points are plotted. & .FALSE. \\ \hline
+target y plus & \textit{REAL}: Target $y^{+}$ for the wall function (see below). & 50.0 \\ \hline
+
+plot obb & \textit{LOGICAL}: Plot the oriented bounding box. & .FALSE. \\ \hline
+
+plot kdtree & \textit{LOGICAL}: Plot the KD-tree. & .FALSE. \\ \hline
+
+plot band points & \textit{LOGICAL}: Plot the band-region points. & .FALSE. \\ \hline
 
 \end{longtable}
 
+The IBM uses a wall function (NS solver, not with \textit{high order}) when the keyword \textit{wall function} is present in the control file, outside the IBM block. It turns on \textit{band region} and \textit{compute distance}.
 
-\subsection{STL file}
+\section{STL files}
 
-Immersed boundary requires, along with the mesh, a STL file. It must be put in the MESH folder with the mesh. The STL file name must be in lowercase character. In some programs, like AutoCAD, a STL file has always positive coordinates: the mesh should be built according to this consideration.\\
-In the case of 2D simulations, the STL can be automatically cut by horses3D through the addition of the line \textit{clip axis} (described in the previous section) so that only the STL portions inside the mesh are considered.
+The immersed bodies are given as STL files, listed outside the IBM block:
 
 \begin{longtable}{|p{4cm}|p{10cm}|p{2.2cm}|}
 \caption{Keywords for stl files.} \label{tab:IBMstl} \\
@@ -1549,63 +1555,217 @@ In the case of 2D simulations, the STL can be automatically cut by horses3D thro
 \multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
 \endhead
 
-number of stl = & \textit{INTEGER}: Number of stl files. & 1 \\ \hline
+number of stl & \textit{INTEGER}: Number of STL files. & 1 \\ \hline
 
-stl file name = & \textit{CHARACTER}: The name of the STL file, without extension; it has to be inside the folder "MESH" . & \textbf{Mandatory keyword} \\ \hline
+stl file name & \textit{CHARACTER}: Path of the first STL file, including the \texttt{.stl} extension, e.g. \texttt{"MESH/cylinder.stl"}. & \textbf{Mandatory keyword} \\ \hline
 
-stl file nameN = & \textit{CHARACTER}: The name of the $\mathrm{N}^{th}$-STL file (where N starts from 2), without extension; for the first STL just use "stl file name". It has to be inside the folder "MESH" . & none \\ \hline
- 
+stl file nameN & \textit{CHARACTER}: Path of the $N$-th STL file, $N = 2, 3, \dots$, e.g. \texttt{stl file name2 = "MESH/flap.stl"}. & none \\ \hline
 
 \end{longtable}
 
+Each STL is referred to by its \textit{name}: the file name without path and extension, in lowercase (\texttt{MESH/Cylinder.stl} is \texttt{cylinder}). The name is used in the \texttt{\#define stlboundary} blocks and as the marker of the surface monitors.
 
-\subsection{Computing forces}
+In some programs, like AutoCAD, an STL file always has positive coordinates: build the mesh accordingly. In 2D cases, use \textit{clip axis} so that only the part of the STL inside the mesh is considered.
 
-In order to compute the forces on a body, the monitor should be defined as usual but the "Marker=" has to be equal to the name of the stl file on which the user wants to compute the forces. Given a STL file called "stlname", the monitor should be:
+\section{STL boundary blocks}
+
+The boundary condition imposed on each STL, its surface integration and its motion are set in a block named after the STL. Several STL names can share a block, separated by \texttt{\_\_} (as in \texttt{\#define boundary} blocks):
 \begin{lstlisting}
-#define surface monitor 1
-   marker = stlname
-   .
-   .
-   .
+#define stlboundary cylinder
+   type      = NoSlipWall
+   quadorder = 2
 #end
 \end{lstlisting}
-The result of this operation is a \textit{.tec} file inside the RESULTS folder. This file contains a scalar or a vector data projected on the body surface. 
 
-\subsection{Moving bodies}
-
-If one or more of the stl files move, then the following lines must be added:
-\begin{lstlisting}
-#define stl motion 1
-   stl name         = mySTL
-   type             = rotation 
-   angular velocity = 134.5d0
-   motion axis      = 2
-#end
-\end{lstlisting}
+The older sentinel \texttt{\#define stl <name>} is also accepted. If an STL has no block, the defaults are used.
 
 \begin{longtable}{|p{4cm}|p{10cm}|p{2.2cm}|}
-\caption{Keywords for a moving stl.} \label{tab:movingstl} \\
+\caption{Keywords for STL boundary blocks.} \label{tab:IBMstlboundary} \\
 \hline
 \multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
 \endfirsthead
 
-\caption{Keywords for a moving stl - continued.} \\
+\caption{Keywords for STL boundary blocks - continued.} \\
 \hline
 \multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
 \endhead
 
-stl name & \textit{CHARACTER}: name of the moving stl; it has to be equal to the name of one of the stl files. & \textbf{mandatory keyword} \\ \hline
+type & \textit{CHARACTER}: Boundary condition imposed on the body. Bodies with a prescribed motion need \texttt{user-defined}. & NoSlipWall \\ \hline
 
-type & \textit{CHARACTER}: Type of motion, it can be ROTATION or LINEAR. & \textbf{Mandatory keyword} \\ \hline
+quadorder & \textit{INTEGER}: Order of the quadrature rule used on each STL triangle for surface integrals (forces, moments, FSI loads): 1 (1 point), 2 (3 points), 3 (4 points) or 4 (6 points). Each STL can use a different order. & 2 \\ \hline
 
-angular velocity & \textit{REAL}: Specifies the angular velocity. It must be in [Rad]/[s] & \textbf{Mandatory keyword for rotation type} \\ \hline
+moving & \textit{LOGICAL}: The body moves with a prescribed motion (see Section~\ref{sec:IBMmoving}). & .FALSE. \\ \hline
 
-velocity & \textit{REAL}: Specifies the translation velocity. It must be in [m]/[s] & \textbf{Mandatory keyword for linear type} \\ \hline
+FSImove & \textit{LOGICAL}: The body deforms with the modal FSI solver (see Section~\ref{sec:IBMfsi}). & .FALSE. \\ \hline
 
-motion axis & \textit{REAL}: Specifies the axis along which the rotation/translation occurs. & \textbf{Mandatory keyword} \\ \hline
+FSIPitchmove & \textit{LOGICAL}: The body pitches with the FSI pitching solver (see Section~\ref{sec:IBMfsi}). & .FALSE. \\ \hline
 
 \end{longtable}
+
+With \textit{high order} = .TRUE., a \texttt{\#define boundary <name>} block whose name is the STL name turns on the body-fitted (BF) correction for that STL: the mesh faces of the boundary zone with that name are treated as part of the body.
+
+\section{Computing forces}
+
+To compute the forces on a body, define a surface monitor as usual with \textit{marker} equal to the STL name. \textit{band region} = .TRUE. is required:
+\begin{lstlisting}
+#define surface monitor 1
+   name              = cd
+   marker            = cylinder
+   variable          = drag
+   direction         = [1.0, 0.0, 0.0]
+   reference surface = 1.0
+#end
+\end{lstlisting}
+
+The variables \texttt{mass-flow}, \texttt{flow}, \texttt{pressure-force}, \texttt{viscous-force}, \texttt{force}, \texttt{lift}, \texttt{drag} and \texttt{moment} are available for STL markers. For \texttt{moment}, give the centre of rotation with \texttt{cofr = [x, y, z]}. On autosave iterations, the surface distribution of the monitored quantity is also written to a \texttt{.tec} file.
+
+\section{Moving bodies}\label{sec:IBMmoving}
+
+A body with a prescribed motion needs \textit{moving} = .TRUE. and \textit{type} = \texttt{user-defined} in its STL boundary block. The motion is given in the ProblemFile, in the subroutine \texttt{UserDefinedIBMKinematicsNS} (NS solver):
+\begin{lstlisting}
+subroutine UserDefinedIBMKinematicsNS( x, V, cL, cD, t, dt, refValues_, GetVelocity, UpdatePosition )
+   real(kind=RP),     intent(inout) :: x(NDIM), V(NDIM)
+   real(kind=RP),     intent(in)    :: t, dt
+   real(kind=RP),     intent(in)    :: cL, cD
+   type(RefValues_t), intent(in)    :: refValues_
+   logical,           intent(in)    :: GetVelocity, UpdatePosition
+\end{lstlisting}
+
+The subroutine is called for every STL vertex and integration point:
+\begin{itemize}
+\item with \texttt{UpdatePosition = .true.}, it receives the position \texttt{x} at time \texttt{t - dt} and must return the position at time \texttt{t};
+\item with \texttt{GetVelocity = .true.}, it receives the position \texttt{x} and must return the body velocity \texttt{V} at that point at time \texttt{t}.
+\end{itemize}
+
+\texttt{t}, \texttt{dt}, \texttt{x} and \texttt{V} are non-dimensional. \texttt{cL} and \texttt{cD} are the lift and drag coefficients of the body, so that the motion can depend on the loads. The ProblemFile template (\texttt{Solver/src/libs/problemfile/ProblemFile.f90}) contains an empty version of the subroutine, and the ProblemFile of \texttt{Solver/test/NavierStokes/MovingNACAVP} implements a pitching and plunging airfoil. Bodies with a prescribed motion are only supported in the NS solver.
+
+\section{Fluid-structure interaction}\label{sec:IBMfsi}
+
+Two structural models can be coupled with an STL (NS solver). Both need \textit{band region} = .TRUE.. The structural equations are solved in dimensional (SI) units, using a length scale, a density and a velocity to convert the non-dimensional loads, time and displacements:
+
+\begin{longtable}{|p{4cm}|p{10cm}|p{2.2cm}|}
+\caption{Reference values for the FSI solvers.} \label{tab:IBMfsiref} \\
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+\endfirsthead
+
+\caption{Reference values for the FSI solvers - continued.} \\
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+\endhead
+
+FSILengthScale & \textit{REAL}: Reference length $L$ [m]. & 1.0 \\ \hline
+
+FSIRho & \textit{REAL}: Fluid density $\rho$ [kg/m$^3$]. & 1.0 \\ \hline
+
+FSIUinlet & \textit{REAL}: Reference velocity $U$ [m/s]. & 1.0 \\ \hline
+
+\end{longtable}
+
+The results are written to the folder \texttt{FSI}, which must exist in the case folder.
+
+\subsection{Modal solver (FSImove = .TRUE.)}
+
+The structure deforms along a fixed direction $\mathbf{d}$ as a sum of modes,
+\begin{equation}
+\mathbf{x}(t) = \mathbf{x}_{0} + \mathbf{d} \sum_{m} \phi_{m}(\mathbf{x}_{0}) \, q_{m}(t),
+\end{equation}
+where each generalized displacement $q_{m}$ obeys a damped oscillator equation forced by the generalized force: the surface traction projected on $\mathbf{d}$ and weighted by $\phi_{m}$. The mode shapes $\phi_{m}$ are read at control points from a file and interpolated to the STL with thin-plate splines. This needs a build linked with LAPACK (for example \texttt{WITH\_MKL=YES}).
+\begin{lstlisting}
+#define stlboundary body
+   FSImove               = .true.
+   FSIModeDirection      = [0.0, 1.0, 0.0]
+   FSIModeDIM            = 1
+   FSINumOfMode          = 3
+   FSIMode1_frequency    = 0.64827
+   FSIMode2_frequency    = 4.0622
+   FSIMode3_frequency    = 11.376
+   FSIMode1_dampingRatio = 0.0
+   FSIModefilename       = "FSI/modexphiy.txt"
+   FSILengthScale        = 0.01
+   FSIRho                = 1.18
+   FSIUinlet             = 0.315
+#end
+\end{lstlisting}
+
+\begin{longtable}{|p{4cm}|p{10cm}|p{2.2cm}|}
+\caption{Keywords for the modal FSI solver.} \label{tab:IBMfsimodal} \\
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+\endfirsthead
+
+\caption{Keywords for the modal FSI solver - continued.} \\
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+\endhead
+
+FSIModeDirection & \textit{REAL(3)}: Direction $\mathbf{d}$ of the displacement. & \textbf{Mandatory keyword} \\ \hline
+
+FSIModeDIM & \textit{INTEGER}: Number of coordinates (1: x; 2: x, y) on which the mode shapes depend. & \textbf{Mandatory keyword} \\ \hline
+
+FSINumOfMode & \textit{INTEGER}: Number of modes. & \textbf{Mandatory keyword} \\ \hline
+
+FSIModeN\_frequency & \textit{REAL}: Natural frequency of mode N [Hz], N = 1, \dots, FSINumOfMode. & \textbf{Mandatory keyword} \\ \hline
+
+FSIModeN\_dampingRatio & \textit{REAL}: Damping ratio of mode N. & 0.0 \\ \hline
+
+FSIModefilename & \textit{CHARACTER}: Mode-shape file. Each line holds FSIModeDIM coordinates [m] followed by the FSINumOfMode mode-shape values at that point. & \textbf{Mandatory keyword} \\ \hline
+
+FSIRigidRegion & \textit{REAL}: Points with $x \le$ this value [m] do not move (clamped part). & none \\ \hline
+
+\end{longtable}
+
+Output files: \texttt{FSI/Output1\_FSIModeGeneralizedDisplacement\_dimM.dat}, \texttt{FSI/Output2\_FSIModeGeneralizedVelocity\_dimMS.dat} and \texttt{FSI/Output3\_FSIModeGeneralizedForce\_dimN.dat}. Example: \texttt{Solver/test/FSI/IB\_RigidBeam}.
+
+\subsection{Pitching solver (FSIPitchmove = .TRUE.)}
+
+The body rotates rigidly about an axis parallel to z through \textit{cofr}. The pitch angle $\theta$ obeys
+\begin{equation}
+I \, \ddot{\theta} + c \, \dot{\theta} + k \, \theta = M_{z},
+\end{equation}
+where $M_{z}$ is the z-moment of the surface traction about \textit{cofr}. The equation is integrated exactly over each time step for a constant $M_{z}$, which requires an underdamped system, $c^{2} < 4 k I$.
+\begin{lstlisting}
+#define stlboundary naca
+   FSIPitchmove   = .true.
+   inertia        = 1.0e-4
+   stiffness      = 0.05
+   damping        = 1.0e-4
+   cofr           = [0.25, 0.0, 0.0]
+   FSILengthScale = 0.1
+   FSIRho         = 1.2
+   FSIUinlet      = 10.0
+#end
+\end{lstlisting}
+
+\begin{longtable}{|p{4cm}|p{10cm}|p{2.2cm}|}
+\caption{Keywords for the FSI pitching solver.} \label{tab:IBMfsipitch} \\
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+\endfirsthead
+
+\caption{Keywords for the FSI pitching solver - continued.} \\
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+\endhead
+
+inertia & \textit{REAL}: Moment of inertia $I$ about the pitch axis [kg m$^2$]. & \textbf{Mandatory keyword} \\ \hline
+
+stiffness & \textit{REAL}: Torsional stiffness $k$ [N m/rad]. & \textbf{Mandatory keyword} \\ \hline
+
+damping & \textit{REAL}: Torsional damping $c$ [N m s/rad]. & 0.0 \\ \hline
+
+cofr & \textit{REAL(3)}: Centre of rotation, in non-dimensional coordinates. & [0, 0, 0] \\ \hline
+
+pitchtheta & \textit{REAL}: Initial pitch angle [rad], positive counter-clockwise about z. & 0.0 \\ \hline
+
+pitchomega & \textit{REAL}: Initial pitch rate [rad/s]. & 0.0 \\ \hline
+
+FSIStartTime & \textit{REAL}: Non-dimensional time at which the coupling starts; before it the body stays fixed. & 0.0 \\ \hline
+
+\end{longtable}
+
+Output file: \texttt{FSI/Output\_FSIPitchResults.dat} (iteration, time, $\theta$, $\dot{\theta}$, $M_{z}$).
+
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 

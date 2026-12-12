@@ -3,7 +3,7 @@ Flow equations        = "NS"
 mesh file name        = "../../TestMeshes/IBMCylinder.msh"
 
 !--STL
-stl file name         = "cylinder"
+stl file name         = "MESH/cylinder.stl"
 
 Polynomial order      = 3
 Number of time steps  = 50

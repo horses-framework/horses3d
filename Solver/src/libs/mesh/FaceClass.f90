@@ -19,15 +19,31 @@
       use PhysicsStorage
       use NodalStorageClass
       use InterpolationMatrices           , only: Tset
-      IMPLICIT NONE 
+      IMPLICIT NONE
 
       private
-      public   Face
+      public   Face, stencil_t 
+
+      type stencil_t
+
+         real(kind=RP)              :: x(NDIM), normal(NDIM), dist, xsb, xi_B(NDIM), tg1(NDIM), tg2(NDIM)
+         real(kind=RP)              :: rhou, rhov, rhow, rho, p, T, L, d, dl, Et, U(NDIM), time, u_tau0=0.1_RP
+         integer                    :: N, partition
+         logical                    :: state = .false., wallfunction = .false.
+         real(kind=RP), allocatable :: x_s(:,:), xi_s(:,:), Q(:,:), Qsb(:), nodes(:), dWall(:)
+         integer,       allocatable :: eIDs(:)
+
+         contains
+            procedure :: build        => stencil_build
+            procedure :: ComputeState => stencil_ComputeState
+            procedure :: destroy      => stencil_destroy
+
+      end type stencil_t
 !
 !     ************************************************************************************
 !
 !           Face derived type. The face connects two elements,
-!           =================  specified in "elementIDs". 
+!           =================  specified in "elementIDs".
 !
 !        The face handles two problems:
 !
@@ -45,9 +61,9 @@
 !           -> NfLeft/Right: The face original order rotated to match each other,
 !              ~~~~~~~~~~~~  without projection.
 !                       ** Thus, always NfLeft = NelLeft, and
-!                          NfRight = rotation(NelRight)                           
+!                          NfRight = rotation(NelRight)
 !
-!           -> Nf: The face polynomial order. This is the maximum along 
+!           -> Nf: The face polynomial order. This is the maximum along
 !              ~~  each side of both directions.
 !
 !        The process from the element storage to face storage is:
@@ -79,6 +95,9 @@
          real(kind=RP)                   :: rotaryAngle = 0.0_RP  ! Periodic revolution: angle (rad) rotating side 1 onto side 2 (0: not rotary)
          type(MappedGeometryFace)        :: geom
          type(FaceStorage_t)             :: storage(2)
+         logical                         :: HO_IBM = .false., mpiHO_IBM = .false., corrGrad = .false., fmpi =.false.
+         integer                         :: HOSIDE, HO_ID, domain, HOeID, HOdomain, shared_domain, STLNum = 0
+         type(stencil_t), allocatable    :: stencil(:,:)
          contains
             procedure   :: Construct                     => ConstructFace
             procedure   :: Destruct                      => DestructFace
@@ -99,6 +118,7 @@
 #endif
             procedure   :: copy           => Face_Assign
             generic     :: assignment(=)  => copy
+            procedure   :: HO_IBM_grad                   => Face_HO_IBM_grad
       end type Face
 !
 !     ========
@@ -109,18 +129,18 @@
 !
 !        *******************************************************
 !
-!           This is not the full face construction, but a 
+!           This is not the full face construction, but a
 !         variable initialization. Just nodes are introduced and
 !         the left element.
 !
 !        *******************************************************
 !
-         IMPLICIT NONE 
+         IMPLICIT NONE
          class(Face) :: self
          integer     :: ID, nodeIDs(4), elementID, side
 !
 !        --------------------------
-!        Set nodes and left element 
+!        Set nodes and left element
 !        --------------------------
 !
          self % ID             = ID
@@ -145,23 +165,23 @@
 !////////////////////////////////////////////////////////////////////////
 !
       elemental SUBROUTINE DestructFace( self )
-         IMPLICIT NONE 
+         IMPLICIT NONE
          class(Face), intent(inout) :: self
-         
+
          self % ID = -1
          self % FaceType = HMESH_NONE
          self % rotation = 0
          self % NelLeft = -1
-         self % NelRight = -1       
-         self % NfLeft = -1       
-         self % NfRight = -1       
-         self % Nf = -1         
-         self % nodeIDs = -1             
+         self % NelRight = -1
+         self % NfLeft = -1
+         self % NfRight = -1
+         self % Nf = -1
+         self % nodeIDs = -1
          self % elementIDs = -1
          self % elementSide = -1
          self % projectionType = -1
          self % boundaryName = ""
-         
+
          call self % geom % Destruct
          call self % storage % Destruct
 
@@ -169,7 +189,7 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE PrintFace( self ) 
+      SUBROUTINE PrintFace( self )
       IMPLICIT NONE
       class(Face) :: self
       PRINT *, "Face type = "   , self % FaceType
@@ -207,7 +227,7 @@
 !     ---------------------------------------------------------
 !
       self % NfLeft = self % NelLeft     ! Left elements are always oriented.
-      
+
       SELECT CASE ( self % rotation )
       CASE ( 0, 2, 5, 7 ) ! Local x and y axis are parallel or antiparallel
          self % NfRight = self % NelRight
@@ -241,13 +261,13 @@
 !
       call Tset(self % NfLeft(1), self % Nf(1)) % construct(self % NfLeft(1), self % Nf(1))
       call Tset(self % Nf(1), self % NfLeft(1)) % construct(self % Nf(1), self % NfLeft(1))
-      
+
       call Tset(self % NfLeft(2), self % Nf(2)) % construct(self % NfLeft(2), self % Nf(2))
       call Tset(self % Nf(2), self % NfLeft(2)) % construct(self % Nf(2), self % NfLeft(2))
-      
+
       call Tset(self % NfRight(1), self % Nf(1)) % construct(self % NfRight(1), self % Nf(1))
       call Tset(self % Nf(1), self % NfRight(1)) % construct(self % Nf(1), self % NfRight(1))
-      
+
       call Tset(self % NfRight(2), self % Nf(2)) % construct(self % NfRight(2), self % Nf(2))
       call Tset(self % Nf(2), self % NfRight(2)) % construct(self % Nf(2), self % NfRight(2))
 !
@@ -318,16 +338,16 @@
             do j = 0, self % Nf(2)  ; do l = 0, self % NfLeft(1)   ; do i = 0, self % Nf(1)
                Qf(:,i,j) = Qf(:,i,j) + Tset(self % NfLeft(1), self % Nf(1)) % T(i,l) * Qe(:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             Qf = 0.0_RP
             do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)   ; do i = 0, self % Nf(1)
                Qf(:,i,j) = Qf(:,i,j) + Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) * Qe(:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             Qf = 0.0_RP
-            do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)   
+            do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)
                do m = 0, self % NfLeft(1) ; do i = 0, self % Nf(1)
                   Qf(:,i,j) = Qf(:,i,j) +   Tset(self % NfLeft(1), self % Nf(1)) % T(i,m) &
                                             * Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) &
@@ -340,7 +360,7 @@
          associate( Qf => self % storage(2) % Q )
          do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
             call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), self % rotation, ii, jj)
-            Qe_rot(:,i,j) = Qe(:,ii,jj) 
+            Qe_rot(:,i,j) = Qe(:,ii,jj)
          end do                        ; end do
 
          if (prolongQdot) then
@@ -359,16 +379,16 @@
             do j = 0, self % Nf(2)  ; do l = 0, self % NfRight(1)   ; do i = 0, self % Nf(1)
                Qf(:,i,j) = Qf(:,i,j) + Tset(self % NfRight(1), self % Nf(1)) % T(i,l) * Qe_rot(:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             Qf = 0.0_RP
             do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)   ; do i = 0, self % Nf(1)
                Qf(:,i,j) = Qf(:,i,j) + Tset(self % NfRight(2), self % Nf(2)) % T(j,l) * Qe_rot(:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             Qf = 0.0_RP
-            do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)   
+            do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)
                do m = 0, self % NfRight(1) ; do i = 0, self % Nf(1)
                   Qf(:,i,j) = Qf(:,i,j) +   Tset(self % NfRight(1), self % Nf(1)) % T(i,m) &
                                             * Tset(self % NfRight(2), self % Nf(2)) % T(j,l) &
@@ -387,7 +407,7 @@
       use MappedGeometryClass
       implicit none
       class(Face),   intent(inout)  :: self
-      integer,       intent(in)     :: nEqn 
+      integer,       intent(in)     :: nEqn
       integer,       intent(in)     :: Nelx, Nely
       real(kind=RP), intent(in)     :: Uxe(nEqn, 0:Nelx, 0:Nely)
       real(kind=RP), intent(in)     :: Uye(nEqn, 0:Nelx, 0:Nely)
@@ -422,7 +442,7 @@
                Uyf(:,i,j) = Uyf(:,i,j) + Tset(self % NfLeft(1), self % Nf(1)) % T(i,l) * Uye(:,l,j)
                Uzf(:,i,j) = Uzf(:,i,j) + Tset(self % NfLeft(1), self % Nf(1)) % T(i,l) * Uze(:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             Uxf = 0.0_RP
             Uyf = 0.0_RP
@@ -432,12 +452,12 @@
                Uyf(:,i,j) = Uyf(:,i,j) + Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) * Uye(:,i,l)
                Uzf(:,i,j) = Uzf(:,i,j) + Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) * Uze(:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             Uxf = 0.0_RP
             Uyf = 0.0_RP
             Uzf = 0.0_RP
-            do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)   
+            do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)
                do m = 0, self % NfLeft(1) ; do i = 0, self % Nf(1)
                   Uxf(:,i,j) = Uxf(:,i,j) +   Tset(self % NfLeft(1), self % Nf(1)) % T(i,m) &
                                             * Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) &
@@ -458,9 +478,9 @@
                    Uzf => self % storage(2) % U_z   )
          do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
             call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), self % rotation, ii, jj)
-            Uxe_rot(:,i,j) = Uxe(:,ii,jj) 
-            Uye_rot(:,i,j) = Uye(:,ii,jj) 
-            Uze_rot(:,i,j) = Uze(:,ii,jj) 
+            Uxe_rot(:,i,j) = Uxe(:,ii,jj)
+            Uye_rot(:,i,j) = Uye(:,ii,jj)
+            Uze_rot(:,i,j) = Uze(:,ii,jj)
          end do                        ; end do
 
          select case ( self % projectionType(2) )
@@ -477,7 +497,7 @@
                Uyf(:,i,j) = Uyf(:,i,j) + Tset(self % NfRight(1), self % Nf(1)) % T(i,l) * Uye_rot(:,l,j)
                Uzf(:,i,j) = Uzf(:,i,j) + Tset(self % NfRight(1), self % Nf(1)) % T(i,l) * Uze_rot(:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             Uxf = 0.0_RP
             Uyf = 0.0_RP
@@ -487,12 +507,12 @@
                Uyf(:,i,j) = Uyf(:,i,j) + Tset(self % NfRight(2), self % Nf(2)) % T(j,l) * Uye_rot(:,i,l)
                Uzf(:,i,j) = Uzf(:,i,j) + Tset(self % NfRight(2), self % Nf(2)) % T(j,l) * Uze_rot(:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             Uxf = 0.0_RP
             Uyf = 0.0_RP
             Uzf = 0.0_RP
-            do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)   
+            do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)
                do m = 0, self % NfRight(1) ; do i = 0, self % Nf(1)
                   Uxf(:,i,j) = Uxf(:,i,j) +   Tset(self % NfRight(1), self % Nf(1)) % T(i,m) &
                                             * Tset(self % NfRight(2), self % Nf(2)) % T(j,l) &
@@ -538,16 +558,16 @@
             do j = 0, self % Nf(2)  ; do l = 0, self % NfLeft(1)   ; do i = 0, self % Nf(1)
                AVf(:,i,j) = AVf(:,i,j) + Tset(self % NfLeft(1), self % Nf(1)) % T(i,l) * AVn_e(:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             AVf = 0.0_RP
             do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)   ; do i = 0, self % Nf(1)
                AVf(:,i,j) = AVf(:,i,j) + Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) * AVn_e(:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             AVf = 0.0_RP
-            do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)   
+            do l = 0, self % NfLeft(2)  ; do j = 0, self % Nf(2)
                do m = 0, self % NfLeft(1) ; do i = 0, self % Nf(1)
                   AVf(:,i,j) = AVf(:,i,j) +   Tset(self % NfLeft(1), self % Nf(1)) % T(i,m) &
                                             * Tset(self % NfLeft(2), self % Nf(2)) % T(j,l) &
@@ -560,7 +580,7 @@
          associate( AVf => self % storage(2) % AviscFlux )
          do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
             call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), self % rotation, ii, jj)
-            AVn_e_rot(:,i,j) = AVn_e(:,ii,jj) 
+            AVn_e_rot(:,i,j) = AVn_e(:,ii,jj)
          end do                        ; end do
 
          select case ( self % projectionType(2) )
@@ -571,16 +591,16 @@
             do j = 0, self % Nf(2)  ; do l = 0, self % NfRight(1)   ; do i = 0, self % Nf(1)
                AVf(:,i,j) = AVf(:,i,j) + Tset(self % NfRight(1), self % Nf(1)) % T(i,l) * AVn_e_rot(:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             AVf = 0.0_RP
             do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)   ; do i = 0, self % Nf(1)
                AVf(:,i,j) = AVf(:,i,j) + Tset(self % NfRight(2), self % Nf(2)) % T(j,l) * AVn_e_rot(:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             AVf = 0.0_RP
-            do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)   
+            do l = 0, self % NfRight(2)  ; do j = 0, self % Nf(2)
                do m = 0, self % NfRight(1) ; do i = 0, self % Nf(1)
                   AVf(:,i,j) = AVf(:,i,j) +   Tset(self % NfRight(1), self % Nf(1)) % T(i,m) &
                                             * Tset(self % NfRight(2), self % Nf(2)) % T(j,l) &
@@ -623,16 +643,16 @@
                do j = 0, self % NelLeft(2)  ; do l = 0, self % Nf(1)   ; do i = 0, self % NelLeft(1)
                   fStar(1:nEqn,i,j) = fStar(1:nEqn,i,j) + Tset(self % Nf(1), self % NfLeft(1)) % T(i,l) * flux(:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                fStar(1:nEqn,:,:) = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NelLeft(2)   ; do i = 0, self % NelLeft(1)
                   fStar(1:nEqn,i,j) = fStar(1:nEqn,i,j) + Tset(self % Nf(2), self % NfLeft(2)) % T(j,l) * flux(:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                fStar(1:nEqn,:,:) = 0.0
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfLeft(1)
                      fStar(1:nEqn,i,j) = fStar(1:nEqn,i,j) +   Tset(self % Nf(1), self % NfLeft(1)) % T(i,m) &
                                                              * Tset(self % Nf(2), self % NfLeft(2)) % T(j,l) &
@@ -643,11 +663,11 @@
             end associate
 
          case (2)    ! Prolong to right element
-!      
+!
 !           *********
 !           1st stage: Projection
 !           *********
-!      
+!
             select case ( self % projectionType(2) )
             case (0)
                fStarAux(1:nEqn,:,:) = flux
@@ -656,16 +676,16 @@
                do j = 0, self % NfRight(2)  ; do l = 0, self % Nf(1)   ; do i = 0, self % NfRight(1)
                   fStarAux(1:nEqn,i,j) = fStarAux(1:nEqn,i,j) + Tset(self % Nf(1), self % NfRight(1)) % T(i,l) * flux(:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                fStarAux(1:nEqn,:,:) = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                   fStarAux(1:nEqn,i,j) = fStarAux(1:nEqn,i,j) + Tset(self % Nf(2), self % NfRight(2)) % T(j,l) * flux(:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                fStarAux(1:nEqn,:,:) = 0.0
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfRight(1)
                      fStarAux(1:nEqn,i,j) = fStarAux(1:nEqn,i,j) +   Tset(self % Nf(1), self % NfRight(1)) % T(i,m) &
                                                              * Tset(self % Nf(2), self % NfRight(2)) % T(j,l) &
@@ -673,15 +693,15 @@
                   end do                 ; end do
                end do                  ; end do
             end select
-!      
+!
 !           *********
 !           2nd stage: Rotation
 !           *********
-!      
+!
             associate(fStar => self % storage(2) % Fstar)
             do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), self % rotation, ii, jj)
-               fStar(1:nEqn,ii,jj) = fStarAux(1:nEqn,i,j) 
+               fStar(1:nEqn,ii,jj) = fStarAux(1:nEqn,i,j)
             end do                        ; end do
 !
 !           *********
@@ -695,7 +715,7 @@
       end do
 
    end subroutine Face_ProjectFluxToElements
-#if defined(NAVIERSTOKES) 
+#if defined(NAVIERSTOKES)
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !
@@ -716,11 +736,11 @@
 !     ---------------
 !
       integer                :: i, j, l, m
-      
+
 !     Always project to left element (this is only for boundaries)
 !     ------------------------------------------------------------
       associate(BCJac => self % storage(1) % BCJac)
-      
+
       select case ( self % projectionType(1) )
          case (0)
             BCJac(1:nEqn,1:nEqn,:,:) = BCJacF
@@ -730,17 +750,17 @@
                BCJac(1:nEqn,1:nEqn,i,j) = BCJac(1:nEqn,1:nEqn,i,j) &
                                                             + Tset(self % Nf(1), self % NfLeft(1)) % T(i,l) * BCJacF(:,:,l,j)
             end do                  ; end do                   ; end do
-            
+
          case (2)
             BCJac(1:nEqn,1:nEqn,:,:) = 0._RP
             do l = 0, self % Nf(2)  ; do j = 0, self % NelLeft(2)   ; do i = 0, self % NelLeft(1)
                BCJac(1:nEqn,1:nEqn,i,j) = BCJac(1:nEqn,1:nEqn,i,j) &
                                                             + Tset(self % Nf(2), self % NfLeft(2)) % T(j,l) * BCJacF(:,:,i,l)
             end do                  ; end do                   ; end do
-   
+
          case (3)
             BCJac(1:nEqn,1:nEqn,:,:) = 0._RP
-            do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)   
+            do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)
                do m = 0, self % Nf(1) ; do i = 0, self % NfLeft(1)
                   BCJac(1:nEqn,1:nEqn,i,j) = BCJac(1:nEqn,1:nEqn,i,j) &
                                                            +  Tset(self % Nf(1), self % NfLeft(1)) % T(i,m) &
@@ -749,12 +769,12 @@
                end do                 ; end do
             end do                  ; end do
       end select
-      
+
       end associate
    end subroutine Face_ProjectBCJacobianToElements
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-!            
+!
    subroutine Face_ProjectFluxJacobianToElements(self, nEqn, whichElement,whichderiv)
       use MappedGeometryClass
       use PhysicsStorage
@@ -771,9 +791,9 @@
       integer                :: i, j, ii, jj, l, m, side
       real(kind=RP), pointer :: fluxDeriv(:,:,:,:)
       real(kind=RP)          :: fStarAux(nEqn,nEqn, 0:self % NfRight(1), 0:self % NfRight(2))
-      
+
       fluxDeriv(1:,1:,0:,0:) => self % storage(whichderiv) % dFStar_dqF
-      
+
       select case ( whichElement )
          case (LEFT)    ! Prolong to left element
             associate(dFStar_dq => self % storage(1) % dFStar_dqEl)
@@ -786,17 +806,17 @@
                   dFStar_dq(1:nEqn,1:nEqn,i,j,whichderiv) = dFStar_dq(1:nEqn,1:nEqn,i,j,whichderiv) &
                                                                + Tset(self % Nf(1), self % NfLeft(1)) % T(i,l) * fluxDeriv(:,:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                dFStar_dq(1:nEqn,1:nEqn,:,:,whichderiv) = 0._RP
                do l = 0, self % Nf(2)  ; do j = 0, self % NelLeft(2)   ; do i = 0, self % NelLeft(1)
                   dFStar_dq(1:nEqn,1:nEqn,i,j,whichderiv) = dFStar_dq(1:nEqn,1:nEqn,i,j,whichderiv) &
                                                                + Tset(self % Nf(2), self % NfLeft(2)) % T(j,l) * fluxDeriv(:,:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                dFStar_dq(1:nEqn,1:nEqn,:,:,whichderiv) = 0._RP
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfLeft(1)
                      dFStar_dq(1:nEqn,1:nEqn,i,j,whichderiv) = dFStar_dq(1:nEqn,1:nEqn,i,j,whichderiv) &
                                                               +  Tset(self % Nf(1), self % NfLeft(1)) % T(i,m) &
@@ -808,11 +828,11 @@
             end associate
 
          case (RIGHT)    ! Prolong to right element
-!      
+!
 !           *********
 !           1st stage: Projection
 !           *********
-!      
+!
             select case ( self % projectionType(2) )
             case (0)
                fStarAux(1:nEqn,1:nEqn,:,:) = fluxDeriv
@@ -821,16 +841,16 @@
                do j = 0, self % NfRight(2)  ; do l = 0, self % Nf(1)   ; do i = 0, self % NfRight(1)
                   fStarAux(1:nEqn,1:nEqn,i,j) = fStarAux(1:nEqn,1:nEqn,i,j) + Tset(self % Nf(1), self % NfRight(1)) % T(i,l) * fluxDeriv(:,:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                fStarAux(1:nEqn,1:nEqn,:,:) = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                   fStarAux(1:nEqn,1:nEqn,i,j) = fStarAux(1:nEqn,1:nEqn,i,j) + Tset(self % Nf(2), self % NfRight(2)) % T(j,l) * fluxDeriv(:,:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                fStarAux(1:nEqn,1:nEqn,:,:) = 0.0
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfRight(1)
                      fStarAux(1:nEqn,1:nEqn,i,j) = fStarAux(1:nEqn,1:nEqn,i,j) +   Tset(self % Nf(1), self % NfRight(1)) % T(i,m) &
                                                              * Tset(self % Nf(2), self % NfRight(2)) % T(j,l) &
@@ -838,15 +858,15 @@
                   end do                 ; end do
                end do                  ; end do
             end select
-!      
+!
 !           *********
 !           2nd stage: Rotation
 !           *********
-!      
+!
             associate(dFStar_dq => self % storage(2) % dFStar_dqEl)
             do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), self % rotation, ii, jj)
-               dFStar_dq(1:nEqn,1:nEqn,ii,jj,whichderiv) = fStarAux(1:nEqn,1:nEqn,i,j) 
+               dFStar_dq(1:nEqn,1:nEqn,ii,jj,whichderiv) = fStarAux(1:nEqn,1:nEqn,i,j)
             end do                        ; end do
 !
 !           *********
@@ -856,7 +876,7 @@
             dFStar_dq = -dFStar_dq
             end associate
       end select
-      
+
 
    end subroutine Face_ProjectFluxJacobianToElements
 !
@@ -891,13 +911,13 @@
                do j = 0, self % NelLeft(2)  ; do l = 0, self % Nf(1)   ; do i = 0, self % NelLeft(1)
                   self % storage(1) % unStar(:,:,i,j) = self % storage(1) % unStar(:,:,i,j) + Tset(self % Nf(1), self % NfLeft(1)) % T(i,l) * Hflux(:,:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                self % storage(1) % unStar(:,:,:,:) = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NelLeft(2)   ; do i = 0, self % NelLeft(1)
                   self % storage(1) % unStar(:,:,i,j) = self % storage(1) % unStar(:,:,i,j) + Tset(self % Nf(2), self % NfLeft(2)) % T(j,l) * Hflux(:,:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                self % storage(1) % unStar(:,:,:,:) = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)   
@@ -910,11 +930,11 @@
             end select
 
          case (2)    ! Prolong from right element
-!      
+!
 !           *********
 !           1st stage: Projection
 !           *********
-!      
+!
             select case ( self % projectionType(2) )
             case (0)
                HstarAux = Hflux
@@ -923,16 +943,16 @@
                do j = 0, self % NfRight(2)  ; do l = 0, self % Nf(1)   ; do i = 0, self % NfRight(1)
                   HstarAux(:,:,i,j) = HstarAux(:,:,i,j) + Tset(self % Nf(1), self % NfRight(1)) % T(i,l) * Hflux(:,:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                HstarAux = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                   HstarAux(:,:,i,j) = HstarAux(:,:,i,j) + Tset(self % Nf(2), self % NfRight(2)) % T(j,l) * Hflux(:,:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                HstarAux = 0.0
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfRight(1)
                      HstarAux(:,:,i,j) = HstarAux(:,:,i,j) +   Tset(self % Nf(1), self % NfRight(1)) % T(i,m) &
                                                              * Tset(self % Nf(2), self % NfRight(2)) % T(j,l) &
@@ -940,7 +960,7 @@
                   end do                 ; end do
                end do                  ; end do
             end select
-!      
+!
 !           *********
 !           2nd stage: Rotation
 !           *********
@@ -976,15 +996,15 @@
       integer                :: i, j, ii, jj, l, m, side
       real(kind=RP), pointer :: fluxDeriv(:,:,:,:,:)
       real(kind=RP)          :: fStarAux(NCONS,NCONS,1:NDIM, 0:self % NfRight(1), 0:self % NfRight(2))
-      
+
       !---------------------------------------------------------
-      
+
       fluxDeriv(1:,1:,1:,0:,0:) => self % storage(whichderiv) % dFv_dGradQF
-      
+
       select case ( whichElement )
          case (LEFT)    ! Prolong to left element
             associate(dFv_dGradQEl => self % storage(1) % dFv_dGradQEl)
-            
+
             select case ( self % projectionType(1) )
             case (0)
                dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,:,:,whichderiv) = fluxDeriv
@@ -994,17 +1014,17 @@
                   dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,i,j,whichderiv) = dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,i,j,whichderiv) &
                                                                           + Tset(self % Nf(1), self % NfLeft(1)) % T(i,l) * fluxDeriv(:,:,:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,:,:,whichderiv) = 0._RP
                do l = 0, self % Nf(2)  ; do j = 0, self % NelLeft(2)   ; do i = 0, self % NelLeft(1)
                   dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,i,j,whichderiv) = dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,i,j,whichderiv) &
                                                                           + Tset(self % Nf(2), self % NfLeft(2)) % T(j,l) * fluxDeriv(:,:,:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,:,:,whichderiv) = 0._RP
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfLeft(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfLeft(1)
                      dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,i,j,whichderiv) = dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,i,j,whichderiv) &
                                                                                    +  Tset(self % Nf(1), self % NfLeft(1)) % T(i,m) &
@@ -1013,15 +1033,15 @@
                   end do                 ; end do
                end do                  ; end do
             end select
-            
+
             end associate
 
          case (RIGHT)    ! Prolong to right element
-!      
+!
 !           *********
 !           1st stage: Projection
 !           *********
-!      
+!
             select case ( self % projectionType(2) )
             case (0)
                fStarAux(1:NCONS,1:NCONS,1:NDIM,:,:) = fluxDeriv
@@ -1030,16 +1050,16 @@
                do j = 0, self % NfRight(2)  ; do l = 0, self % Nf(1)   ; do i = 0, self % NfRight(1)
                   fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) = fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) + Tset(self % Nf(1), self % NfRight(1)) % T(i,l) * fluxDeriv(:,:,:,l,j)
                end do                  ; end do                   ; end do
-               
+
             case (2)
                fStarAux(1:NCONS,1:NCONS,1:NDIM,:,:) = 0.0
                do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                   fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) = fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) + Tset(self % Nf(2), self % NfRight(2)) % T(j,l) * fluxDeriv(:,:,:,i,l)
                end do                  ; end do                   ; end do
-      
+
             case (3)
                fStarAux(1:NCONS,1:NCONS,1:NDIM,:,:) = 0.0
-               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)   
+               do l = 0, self % Nf(2)  ; do j = 0, self % NfRight(2)
                   do m = 0, self % Nf(1) ; do i = 0, self % NfRight(1)
                      fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) = fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) +   Tset(self % Nf(1), self % NfRight(1)) % T(i,m) &
                                                              * Tset(self % Nf(2), self % NfRight(2)) % T(j,l) &
@@ -1047,16 +1067,16 @@
                   end do                 ; end do
                end do                  ; end do
             end select
-!      
+!
 !           *********
 !           2nd stage: Rotation
 !           *********
-!      
+!
             associate(dFv_dGradQEl => self % storage(2) % dFv_dGradQEl)
-            
+
             do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
                call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), self % rotation, ii, jj)
-               dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,ii,jj,whichderiv) = fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j) 
+               dFv_dGradQEl(1:NCONS,1:NCONS,1:NDIM,ii,jj,whichderiv) = fStarAux(1:NCONS,1:NCONS,1:NDIM,i,j)
             end do                        ; end do
 !
 !           *********
@@ -1064,11 +1084,11 @@
 !           *********
 !
             dFv_dGradQEl = -dFv_dGradQEl
-            
+
             end associate
       end select
-      
-      
+
+
    end subroutine Face_ProjectGradJacobianToElements
 #endif
 !
@@ -1200,7 +1220,7 @@
          end do        ; end do        ; end do
 
       end select
-      
+
       end SUBROUTINE InterpolateToBoundary
 !
 !////////////////////////////////////////////////////////////////////////
@@ -1209,8 +1229,8 @@
          implicit none
          class(Face), intent(inout) :: to
          class(Face), intent(in)    :: from
-         
-         
+
+
          to % flat = from % flat
          to % ID = from % ID
          to % FaceType = from % FaceType
@@ -1230,4 +1250,174 @@
          to % geom = from % geom
          to % storage = from % storage
       end subroutine Face_Assign
+
+      subroutine Face_HO_IBM_grad( this, nEqn, nGradEqn, stencil, QIn, nHat, STLNum, UR, UL, GetGradients )
+         use FluidData
+         use PhysicsStorage
+         use VariableConversion
+         use BoundaryConditions
+         implicit none
+
+         class(face),     intent(inout) :: this
+         integer,         intent(in)    :: nEqn, nGradEqn
+         type(stencil_t), intent(inout) :: stencil 
+         real(kind=RP),   intent(in)    :: QIn(nEqn)
+         real(kind=RP),   intent(in)    :: nHat(NDIM) 
+         real(kind=RP),   intent(inout) :: UR(nGradEqn), UL(nGradEqn) 
+         integer,         intent(in)    :: STLNum
+         procedure(GetGradientValues_f) :: GetGradients
+
+         real(kind=RP) :: Usb(nGradEqn), normal(NDIM)
+
+         normal = -stencil% normal 
+         
+         select case (this% HOSIDE)
+         case( RIGHT )
+            Usb = UL 
+#if defined(NAVIERSTOKES)
+            call BCsIBM(STLNum)% bc% FlowGradVars_HOIBM( QIn, stencil% Qsb, stencil% x_s(:,0), stencil% time, normal, Usb, GetGradients )
+#endif
+            UR = Usb
+         case( LEFT )
+            Usb = UR 
+#if defined(NAVIERSTOKES)
+            call BCsIBM(STLNum)% bc% FlowGradVars_HOIBM( QIn, stencil% Qsb, stencil% x_s(:,0), stencil% time, normal, Usb, GetGradients )
+#endif
+            UL = Usb 
+         end select 
+
+      end subroutine Face_HO_IBM_grad 
+
+      subroutine stencil_build( this, x0, normal, L, M )
+         use NodalStorageClass
+         implicit none
+
+         class(stencil_t), intent(inout) :: this
+         real(kind=RP),    intent(in)    :: x0(NDIM), normal(NDIM), L
+         integer,          intent(in)    :: M
+
+         real(kind=RP) :: xi
+         integer       :: i
+
+         allocate( this% x_s(NDIM,0:M+1),  & 
+                   this% xi_s(NDIM,0:M+1), & 
+                   this% eIDs(0:M+1)       ) 
+
+         do i = 0, M
+            xi               = spA_s% x(i) 
+            this% x_s(:,i+1) = x0 + 0.5_RP * (1.0_RP + xi) * L * normal
+         end do 
+
+       end subroutine stencil_build
+
+      subroutine stencil_ComputeState( this, nHat, t1, t2, STLNum )
+#if defined(NAVIERSTOKES)
+         use VariableConversion, only: Pressure, temperature
+#endif 
+         use FluidData
+         use PhysicsStorage
+         use PolynomialInterpAndDerivsModule
+         use MappedGeometryClass
+         use DenseMatUtilities
+         use BoundaryConditions
+         implicit none
+
+         class(stencil_t), intent(inout) :: this
+         real(kind=RP),    intent(inout) :: nHat(NDIM)
+         real(kind=RP),    intent(inout) :: t1(NDIM), t2(NDIM)
+         integer,          intent(in)    :: STLNum
+
+         real(kind=RP)                 :: xb, xsb, xi, d
+         real(kind=RP)                 :: nodes(0:this% N)
+         real(kind=RP)                 :: normal(NDIM)
+         integer                       :: i, N, M
+ 
+         N      = this% N
+         M      = N - 1
+         normal = -this% normal
+         
+         do i = 0, M
+            xi               = this% dl + 0.5_RP * (1.0_RP + spA_s% x(i)) * this% L 
+            this% dWall(i+1) = abs(xi - this% d)
+            this% nodes(i+1) = 2.0_RP * xi/(this% dl + this% L) - 1.0_RP 
+         end do
+
+         this% nodes(0) = 2.0_RP * this% d/(this% dl + this% L) - 1.0_RP 
+
+         xb             = this% nodes(0)
+         this% xsb      = -1.0_RP
+         this% dWall(0) =  0.0_RP
+#if defined(NAVIERSTOKES)        
+         call BCsIBM(STLNum)% bc% FlowState_HOIBM( this% Q, xb, this% xsb, this% nodes, N, this% x_s(:,0), this% time, normal, this% Qsb )
+#endif
+      end subroutine stencil_ComputeState
+
+      subroutine AddComputeWallFunction( nEqn, Q_ref, dWall_ref, nHat, Q, dWall, utau0 )
+         use FluidData
+         use PhysicsStorage
+         use VariableConversion
+#if defined(NAVIERSTOKES)
+         use WallFunctionDefinitions
+         use WallFunctionBC
+#endif
+         implicit none
+
+         integer,       intent(in)    :: nEqn
+         real(kind=RP), intent(in)    :: Q_ref(nEqn)
+         real(kind=RP), intent(in)    :: dWall_ref, dWall, nHat(NDIM)
+         real(kind=RP), intent(inout) :: Q(nEqn), utau0
+
+         real(kind=RP) :: u_parallel(NDIM), x_II(NDIM), u_II, v_II, U_ref(NDIM), U(NDIM)
+         real(kind=RP) :: nu, mu, kappa_ref, nu_ref, mu_ref, u_tau, y_plus, theta
+#if defined (SPALARTALMARAS)
+          real(kind=RP), parameter :: A = 17.0_RP 
+          real(kind=RP)            :: DD, D2 
+#endif  
+#if defined(NAVIERSTOKES)
+        ! tau_w = wall_shear(u_II, y, rho, mu, tau_w, u_tau)
+
+
+         ! use point N to get t_w 
+         U_ref      = Q_ref(IRHOU:IRHOW)/Q_ref(IRHO)
+         u_parallel = U_ref - dot_product(U_ref, nHat) * nHat
+         x_II       = u_parallel / norm2(u_parallel)
+         u_II       = dot_product(U_ref, x_II)
+         
+         call get_laminar_mu_kappa(Q_ref, mu_ref, kappa_ref)
+         nu_ref = mu_ref/Q_ref(IRHO)
+         
+         u_tau = u_tau_f(u_II, dWall_ref, nu_ref, utau0)
+         utau0 = u_tau  
+         ! compute the velocity on node 1
+         call get_laminar_mu_kappa(Q, mu, kappa_ref) 
+         nu = mu/Q(IRHO)
+
+         y_plus = y_plus_f(dWall, u_tau, nu)
+         v_II   = u_plus_f(y_plus) * u_tau
+         ! Who is u the normal velocity?  
+
+         U = Q(IRHOU:IRHOW)/Q(IRHO)
+         U = dot_product(U,nHat) * nHat + v_II * x_II 
+         Q(IRHOU:IRHOW) = Q(IRHO) * U 
+#if defined (SPALARTALMARAS)
+         DD    = (1.0_RP - exp(-y_plus/A))
+         D2    = DD*DD 
+         theta = kappa * u_tau * dWall * D2
+         Q(IRHOTHETA) = Q(IRHO) * theta  
+#endif 
+#endif 
+      end subroutine AddComputeWallFunction
+
+      subroutine stencil_destroy( this )
+
+         implicit none
+
+         class(stencil_t), intent(inout) :: this
+
+         deallocate( this% x_s,  &
+                     this% xi_s, &
+                     this% eIDs  )
+
+      end subroutine stencil_destroy
+
 end Module FaceClass
