@@ -942,6 +942,7 @@ jobs:
 #
 # 39) Density pulse with h-mortars (hanging nodes)
 # ------------------------------------------------
+# Gauss nodes.
 # This test case needs hdf5, which is only available with gfortran in the github actions
 # The mesh is taken from the horses3d-meshes repository (see the top of the file)
 #
