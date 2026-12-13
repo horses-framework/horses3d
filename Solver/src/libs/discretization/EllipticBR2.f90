@@ -119,7 +119,7 @@ module EllipticBR2
 #endif
       end subroutine BR2_Describe
 
-      subroutine BR2_ComputeGradient( self , nEqn, nGradEqn, mesh , time , GetGradients, HO_Elements, element_mask, Level)
+      subroutine BR2_ComputeGradient( self , nEqn, nGradEqn, mesh , time , GetGradients, HO_Elements, element_mask, Level, Depth_)
          use HexMeshClass
          use RotaryFaceRotations
          use PhysicsStorage
@@ -135,6 +135,7 @@ module EllipticBR2
          logical, intent(in), optional    :: HO_Elements
          logical, intent(in), optional    :: element_mask(:)
 		 integer, intent(in), optional    :: Level
+         integer, intent(in), optional    :: Depth_
 !
 !        ---------------
 !        Local variables

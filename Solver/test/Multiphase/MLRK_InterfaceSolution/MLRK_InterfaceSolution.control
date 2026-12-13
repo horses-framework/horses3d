@@ -1,0 +1,68 @@
+!
+!  MLRK multiphase solution values (issue 436). Case of MLRK_InterfaceCFL with Cahn-Hilliard and viscosity active:
+!  inclined interface at x ~ 0 (its 156 elements in level 2 of 2), fast block (u = 1000) at x < -0.6 and the rest in
+!  level 1. The level-2 border lies where c and mu still vary, so the level-2 evaluations need the c/mu halos
+!  (S8) and the NS halo (S2). The ProblemFile checks the level counts and sum |Q| per variable and level after
+!  10 steps.
+!
+mesh file name        = "../MixedRK/MESH/N50.msh"
+Polynomial order i = 2
+Polynomial order j = 2
+Polynomial order k = 1
+Number of time steps  = 10
+Output Interval       = 1
+Convergence tolerance = 1.d-14
+dt                    = 1.0e-6
+Number of fluids (1/2) = 2
+fluid 1 density (kg/m^3) = 1.0
+fluid 1 viscosity (Pa.s) = 1e-3
+fluid 2 density (kg/m^3) = 2.0
+fluid 2 viscosity (Pa.s) = 1e-3
+reference velocity (m/s) = 1.0
+velocity direction = [1,0,0]
+fluid 1 sound speed square (m/s) = 117649.0
+fluid 2 sound speed square (m/s) = 117649.0
+Froude number = 1.0d+300
+Prandtl number = 0.72
+AOA theta             = 0.0
+AOA phi               = 0.0
+solution file name    = "RESULTS/MLRK_InterfaceSolution.hsol"
+save gradients with solution = .false.
+restart               = .false.
+restart file name     = "RESULTS/MLRK_InterfaceSolution.hsol"
+simulation type       = time-accurate
+Discretization nodes  = Gauss-Lobatto
+riemann solver        = exact
+Lambda stabilization = 1.0
+Averaging = Skew-symmetric 2
+Viscous discretization = BR1
+Cahn-Hilliard discretization = BR1
+chem characteristic time (s) = 50.0
+interface width (m) = 0.05
+interface tension (N/m) = 1.0
+Time integration = Explicit
+explicit method  = multi level rk3
+number of level  = 2
+cfl cut-off      = 1.84
+MLRK interface tolerance = 1.0e-2
+
+#define boundary front
+   type = FreeSlipWall
+#end
+#define boundary back
+   type = FreeSlipWall
+#end
+#define boundary top
+   type = FreeSlipWall
+#end
+#define boundary bottom
+   type = FreeSlipWall
+#end
+#define boundary right
+   type = Periodic
+   coupled boundary = left
+#end
+#define boundary left
+   type = Periodic
+   coupled boundary = right
+#end

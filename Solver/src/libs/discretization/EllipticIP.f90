@@ -186,7 +186,7 @@ module EllipticIP
             
       end subroutine IP_Describe
 
-      subroutine IP_ComputeGradient(self, nEqn, nGradEqn, mesh, time, GetGradients, HO_Elements, element_mask, Level)
+      subroutine IP_ComputeGradient(self, nEqn, nGradEqn, mesh, time, GetGradients, HO_Elements, element_mask, Level, Depth_)
          use HexMeshClass
          use RotaryFaceRotations
          use PhysicsStorage
@@ -201,6 +201,7 @@ module EllipticIP
          logical, intent(in), optional        :: HO_Elements
          logical, intent(in), optional        :: element_mask(:)
 		 integer, intent(in), optional        :: Level
+         integer, intent(in), optional        :: Depth_
 !
 !        ---------------
 !        Local variables
