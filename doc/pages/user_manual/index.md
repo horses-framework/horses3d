@@ -12,6 +12,7 @@ ordered-subpage: sliding-mesh.md
 ordered-subpage: monitors.md
 ordered-subpage: s-advanced-user-setup.md
 ordered-subpage: s-postprocessing.md
+ordered-subpage: s-verification.md
 ordered-subpage: t-appendix.md
 ---
 

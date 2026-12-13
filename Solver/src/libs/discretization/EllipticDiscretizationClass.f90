@@ -119,7 +119,7 @@ module EllipticDiscretizationClass
 
       end subroutine BaseClass_Describe
 
-      subroutine BaseClass_ComputeGradient(self, nEqn, nGradEqn, mesh, time, GetGradients, HO_Elements, element_mask, Level)
+      subroutine BaseClass_ComputeGradient(self, nEqn, nGradEqn, mesh, time, GetGradients, HO_Elements, element_mask, Level, Depth_)
 !
 !        *****************************************************
 !           BaseClass computes Local Gradients by default
@@ -138,12 +138,13 @@ module EllipticDiscretizationClass
          logical, intent(in), optional    :: HO_Elements
          logical, intent(in), optional    :: element_mask(:)
 		 integer, intent(in), optional    :: Level
+         integer, intent(in), optional    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         integer  :: eID, lID, locLevel
+         integer  :: eID, lID, locLevel, Depth
          logical  :: set_mu
          logical  :: compute_element
 
@@ -160,9 +161,11 @@ module EllipticDiscretizationClass
 
 		 if (present(Level)) then
              locLevel = Level
+             Depth = 1
+             if (present(Depth_)) Depth = Depth_
 !$omp do schedule(runtime) private(eID)
-			 do lID = 1 , mesh % MLRK % MLIter(locLevel,ML_EIDN) 
-				eID = mesh % MLRK % MLIter_eIDN(lID)
+			 do lID = 1 , mesh % MLRK % depth(Depth) % n(locLevel,ML_E) 
+				eID = mesh % MLRK % depth(Depth) % eID(lID)
 				compute_element = .true.
 				if (present(element_mask)) compute_element = element_mask(eID)
 				
@@ -186,7 +189,7 @@ module EllipticDiscretizationClass
 
       end subroutine BaseClass_ComputeGradient
 
-      subroutine BaseClass_LiftGradients(self, nEqn, nGradEqn, mesh, time, GetGradients, element_mask, Level)
+      subroutine BaseClass_LiftGradients(self, nEqn, nGradEqn, mesh, time, GetGradients, element_mask, Level, Depth_)
 !
 !        *****************************************************
 !        Lift gradients: do nothing here
@@ -203,6 +206,7 @@ module EllipticDiscretizationClass
          procedure(GetGradientValues_f)   :: GetGradients
          logical, intent(in), optional    :: element_mask(:)
 		 integer, intent(in), optional    :: Level
+         integer, intent(in), optional    :: Depth_   ! MLRK halo depth of the elements (default 1)
 		 
 		 integer  :: locLevel
 		 
