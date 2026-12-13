@@ -100,7 +100,7 @@ module pAdaptationClass
       integer                           :: adaptation_mode = NO_ADAPTATION ! Adaptation mode 
       real(kind=RP)                     :: time_interval
       integer                           :: iter_interval
-      logical                           :: performPAdaptationT
+      logical                           :: performPAdaptationT = .false.
       real(kind=RP)                     :: nextAdaptationTime = huge(1._RP)
       character(len=BC_STRING_LENGTH), allocatable :: conformingBoundaries(:) ! Stores the conforming boundaries (the length depends on FTDictionaryClass)
       type(overenriching_t)  , allocatable :: overenriching(:)
