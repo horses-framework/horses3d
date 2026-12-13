@@ -465,7 +465,7 @@
 
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
-      real(kind=RP) :: MIntSliding(0:fma%Nf(1), 0:fma%NfLeft(1), 1:2)
+      real(kind=RP) :: MIntSliding(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
 
       real(kind=RP) :: Qe_rot(1:nEqn, 0:Nelx, 0:Nely)
       real(kind=RP) :: tmp(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
@@ -504,7 +504,7 @@
             associate(Qf => fma % storage(1) % Q)
                Qf=0.0_RP
                call SlidingContract( MIntSliding(:,:,1), Qe, Qf, fma % slidingDir, &
-                                    self % Nf(1), self % Nf(2), self % NfLeft(2) )
+                                    self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir) )
             end associate
          else
             do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
@@ -514,7 +514,7 @@
             associate(Qf => fma % storage(2) % Q)
                Qf=0.0_RP
                call SlidingContract( MIntSliding(:,:,2), Qe_rot, Qf, fma % slidingDir, &
-                                    self % Nf(1), self % Nf(2), self % NfLeft(2) )
+                                    self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir) )
             end associate
          end if
       end if
@@ -678,7 +678,7 @@
       integer       :: i, j, l, m, ii, jj 
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
-      real(kind=RP) :: MIntSliding(0:fma%Nf(1), 0:fma%NfLeft(1), 1:2)
+      real(kind=RP) :: MIntSliding(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
 
       real(kind=RP)     :: Uxe_rot(nEqn, 0:Nelx, 0:Nely)
       real(kind=RP)     :: Uye_rot(nEqn, 0:Nelx, 0:Nely)
@@ -737,9 +737,9 @@
                Uxf=0.0_RP
                Uyf=0.0_RP
                Uzf=0.0_RP
-               call SlidingContract(MIntSliding(:,:,side), Uxe, Uxf, fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
-               call SlidingContract(MIntSliding(:,:,side), Uye, Uyf, fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
-               call SlidingContract(MIntSliding(:,:,side), Uze, Uzf, fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
+               call SlidingContract(MIntSliding(:,:,side), Uxe, Uxf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
+               call SlidingContract(MIntSliding(:,:,side), Uye, Uyf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
+               call SlidingContract(MIntSliding(:,:,side), Uze, Uzf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
             end associate 
          else 
             do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
@@ -754,9 +754,9 @@
                Uxf=0.0_RP
                Uyf=0.0_RP
                Uzf=0.0_RP
-               call SlidingContract(MIntSliding(:,:,side), Uxe_rot, Uxf, fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
-               call SlidingContract(MIntSliding(:,:,side), Uye_rot, Uyf, fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
-               call SlidingContract(MIntSliding(:,:,side), Uze_rot, Uzf, fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
+               call SlidingContract(MIntSliding(:,:,side), Uxe_rot, Uxf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
+               call SlidingContract(MIntSliding(:,:,side), Uye_rot, Uyf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
+               call SlidingContract(MIntSliding(:,:,side), Uze_rot, Uzf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
             end associate 
          end if 
       end if 
@@ -873,7 +873,7 @@
       integer       :: i, j, l, m, ii, jj
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
-      real(kind=RP) :: MIntSliding(0:fma%Nf(1), 0:fma%NfLeft(1), 1:2)
+      real(kind=RP) :: MIntSliding(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
 
       real(kind=RP) :: AVn_e_rot(1:nEqn, 0:Nelx, 0:Nely)
       real(kind=RP) :: tmp(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
@@ -913,7 +913,7 @@
             associate(AVf => fma % storage(side) % AviscFlux)
                AVf = 0.0_RP
                call SlidingContract(MIntSliding(:,:,side), AVn_e, AVf, &
-                                    fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
+                                    fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
             end associate
          else
             do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
@@ -923,7 +923,7 @@
             associate(AVf => fma % storage(side) % AviscFlux)
                AVf = 0.0_RP
                call SlidingContract(MIntSliding(:,:,side), AVn_e_rot, AVf, &
-                                    fma % slidingDir, self % Nf(1), self % Nf(2), self % NfLeft(2))
+                                    fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
             end associate
          end if
       end if
@@ -1058,7 +1058,7 @@
 
       real(kind=RP) :: MoutXi(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1))
       real(kind=RP) :: MoutEta(0:slaveFace%NfLeft(2), 0:slaveFace%Nf(2))
-      real(kind=RP) :: MoutSliding(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1), 1:2)
+      real(kind=RP) :: MoutSliding(0:slaveFace%NfLeft(slaveFace%slidingDir), 0:slaveFace%Nf(slaveFace%slidingDir), 1:2)
 
       real(kind=RP)     :: fStarAux(nEqn, 0:slaveFace % NfLeft(1), 0:slaveFace % NfLeft(2))
       real(kind=RP)     :: fStarAux2(nEqn, 0:slaveFace % NfRight(1), 0:slaveFace % NfRight(2))
@@ -1095,7 +1095,7 @@
          fStarAux(1:nEqn,:,:) = 0.0_RP 
          if (whichElements(1)==1) then 
             call SlidingContract( MoutSliding(:,:,1), MortarFlux, fStarAux, slaveFace % slidingDir, &
-                                 slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(2) )
+                                 slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
             associate(fStar => self % storage(1) % Fstar)
                fStar=fStar + slaveFace%s(1) * fStarAux
             end associate 
@@ -1107,7 +1107,7 @@
             fStarAux(1:nEqn,:,:) = 0.0_RP 
             fStarAux(1:nEqn,:,:) = 0.0_RP
             call SlidingContract( MoutSliding(:,:,2), MortarFlux, fStarAux, slaveFace % slidingDir, &
-                                 slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(2) )
+                                 slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
 
             fStarAux2=0.0_RP
             fStarAux=slaveFace%s(1) * (fStarAux)
@@ -1483,7 +1483,7 @@
    
       real(kind=RP)     :: MoutXi(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1))
       real(kind=RP)     :: MoutEta(0:slaveFace%NfLeft(2), 0:slaveFace%Nf(2))
-      real(kind=RP)     :: MoutSliding(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1), 1:2)
+      real(kind=RP)     :: MoutSliding(0:slaveFace%NfLeft(slaveFace%slidingDir), 0:slaveFace%Nf(slaveFace%slidingDir), 1:2)
    
       real(kind=RP)     :: tmp(nEqn, NDIM, 0:slaveFace % NfLeft(1), 0:slaveFace % Nf(2))
       integer           :: i, j, l, m, ii, jj
@@ -1520,7 +1520,7 @@
          hStarAux = 0.0_RP
 
          call SlidingContract4( MoutSliding(:,:,whichElements(1)), Hflux, hStarAux, slaveFace % slidingDir, &
-                              slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(2) )
+                              slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
    
          hStarAux=slaveFace%s(1) * (hStarAux)
 
@@ -1532,7 +1532,7 @@
          hStarAux = 0.0_RP
 
          call SlidingContract4( MoutSliding(:,:,whichElements(1)), Hflux, hStarAux, slaveFace % slidingDir, &
-                              slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(2) )
+                              slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
 
          hStarAux=slaveFace%s(1) * (hStarAux)
 
@@ -2204,25 +2204,28 @@
       real(kind=RP), intent(in)    :: offset(2), s(2)
 
       type(InterpolationMatrix_t)  :: tmp
-      integer                      :: side
+      integer                      :: side, d
+
+!     The matrices act along the azimuthal (sliding) direction of the face only
+      d = self % slidingDir
 
 !     Reallocate only if the order changed (p-adaptation); the contents are
 !     recomputed below on every call.
       if (allocated(self % MIntSliding)) then
-         if (any(shape(self % MIntSliding) /= [self % Nf(1)+1, self % NfLeft(1)+1, 2])) &
+         if (any(shape(self % MIntSliding) /= [self % Nf(d)+1, self % NfLeft(d)+1, 2])) &
             deallocate(self % MIntSliding, self % MoutSliding)
       end if
       if (.not. allocated(self % MIntSliding)) then
-         allocate(self % MIntSliding(0:self % Nf(1),     0:self % NfLeft(1), 2))
-         allocate(self % MoutSliding(0:self % NfLeft(1), 0:self % Nf(1),     2))
+         allocate(self % MIntSliding(0:self % Nf(d),     0:self % NfLeft(d), 2))
+         allocate(self % MoutSliding(0:self % NfLeft(d), 0:self % Nf(d),     2))
       end if
 
       do side = 1, 2
-         call tmp % construct(self % NfLeft(1), self % Nf(1), offset(side), s(side), big2small)
+         call tmp % construct(self % NfLeft(d), self % Nf(d), offset(side), s(side), big2small)
          self % MIntSliding(:,:,side) = tmp % T
          call tmp % destruct
 
-         call tmp % construct(self % Nf(1), self % NfLeft(1), offset(side), s(side), small2big)
+         call tmp % construct(self % Nf(d), self % NfLeft(d), offset(side), s(side), small2big)
          self % MoutSliding(:,:,side) = tmp % T
          call tmp % destruct
       end do
@@ -2237,7 +2240,7 @@
    subroutine GetSlidingMInt(fma, MInt)
       implicit none
       type(Face),    intent(in)  :: fma
-      real(kind=RP), intent(out) :: MInt(0:fma%Nf(1), 0:fma%NfLeft(1), 1:2)
+      real(kind=RP), intent(out) :: MInt(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
 
       MInt = fma % MIntSliding
 
@@ -2248,7 +2251,7 @@
    subroutine GetSlidingMout(fma, Mout)
       implicit none
       type(Face),    intent(in)  :: fma
-      real(kind=RP), intent(out) :: Mout(0:fma%NfLeft(1), 0:fma%Nf(1), 1:2)
+      real(kind=RP), intent(out) :: Mout(0:fma%NfLeft(fma%slidingDir), 0:fma%Nf(fma%slidingDir), 1:2)
 
       Mout = fma % MoutSliding
 
