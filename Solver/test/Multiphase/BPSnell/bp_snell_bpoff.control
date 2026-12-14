@@ -1,0 +1,112 @@
+! BPSnell, limiter off: the two-fluid interface of the upstream Snell case, started
+! from the regularized profile c = 0.05 + 0.9 c_Snell (case profile = interior), SSPRK33.
+! Pair: bp_snell.control (differs in the limiter keys and the solution file name).
+! Window: 50 steps of dt = 1.0e-6 on ../Snell/MESH/N50.msh, t = 5.0e-5; Final time is only an upper limit.
+! Single-thread wall clock: about 40 s. Continuous integration runs this pair.
+
+!-------------------------- Configuration:-
+                          Mesh file name = "../Snell/MESH/N50.msh"
+                      Solution file name = RESULTS/bp_snell_bpoff.hsol
+            Save gradients with solution = .false.
+                                 Restart = .false.
+                       Restart file name = "RESULTS/mu.hsol"
+
+!------------------------------- Case keys:-
+! Read by SETUP/ProblemFile.f90 only; the solver does not read them.
+                            case profile = interior
+
+!-------------------- Physical parameters:-
+                  Number of fluids (1/2) = 2
+                reference velocity (m/s) = 1.0
+                fluid 1 density (kg/m^3) = 1.0
+                fluid 2 density (kg/m^3) = 2.0
+                fluid 1 viscosity (Pa.s) = 1e-16
+                fluid 2 viscosity (Pa.s) = 1e-16
+                      velocity direction = [1,0,0]
+        fluid 1 sound speed square (m/s) = 117649.0
+        fluid 2 sound speed square (m/s) = 2193361.0
+                           Froude number = 1.0d+300
+                          Prandtl number = 0.72
+                               AOA theta = 0.0
+                                 AOA phi = 0.0
+
+            chem characteristic time (s) = 1e+14
+                     interface width (m) = 0.01
+                 interface tension (N/m) = 1e-16
+
+!------------------------- Discretization:-
+                      Polynomial order i = 2
+                      Polynomial order j = 2
+                      Polynomial order k = 1
+                    Discretization nodes = Gauss-Lobatto
+                          Riemann solver = exact
+                    Lambda stabilization = 1.0
+                               Averaging = Skew-symmetric 2
+                  Viscous discretization = BR1
+            Cahn-Hilliard discretization = BR1
+
+!----------------------- Time integration:-
+                        Time integration = Explicit
+                         Explicit method = SSPRK33
+                   multiphase bp limiter = .false.
+                   multiphase bp verbose = .false.
+  Compute time derivative after timestep = .true.
+                                      dt = 1.0e-6
+                    Number of time steps = 50
+                         Output interval = 5
+                   Convergence tolerance = 1.d-10
+                         Simulation type = time-accurate
+                              Final time = 0.00251
+                           Autosave mode = "time"
+                       Autosave interval = 1e-4
+
+!-------------------- Boundary conditions:-
+#define boundary front
+   type = FreeSlipWall
+#end
+
+#define boundary back
+   type = FreeSlipWall
+#end
+
+#define boundary top
+   type = FreeSlipWall
+#end
+
+#define boundary bottom
+   type = FreeSlipWall
+#end
+
+#define boundary right
+   type = Periodic
+   coupled boundary = left
+#end
+
+#define boundary left
+   type = Periodic
+   coupled boundary = right
+#end
+
+#define probe 1
+   Name = p_l
+   Position = [0.05,0.0,0.0]
+   Variable = pressure
+#end
+
+#define probe 2
+   Name = p_r
+   Position = [0.05,0.0,0.0]
+   Variable = pressure
+#end
+
+#define probe 3
+   Name = u_r
+   Position = [0.05,0.0,0.0]
+   Variable = u
+#end
+
+#define probe 4
+   Name = v_r
+   Position = [0.05,0.0,0.0]
+   Variable = v
+#end

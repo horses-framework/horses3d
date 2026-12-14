@@ -791,6 +791,284 @@ This solver is run with the binary horses3d.mu.
     \label{tab:MUKey}
     \end{table}
 
+\subsection{Optional concentration bound preservation}
+\boxed{\centering \textit{WARNING: The bound-preserving (BP) concentration limiter exists only in the multiphase binary horses3d.mu. The standalone Cahn--Hilliard solver horses3d.ch, built with -DCAHNHILLIARD alone, does not contain it, and the keywords below are ignored by every other executable.}}\vspace{1ex}
+
+The usual MU build includes an optional concentration limiter. Existing control
+files need no changes, because \texttt{multiphase bp limiter} defaults to
+\texttt{.false.}. Five keys configure it: \texttt{multiphase bp limiter}
+(\texttt{.false.} by default), \texttt{multiphase bp retry} (\texttt{.true.}),
+\texttt{multiphase bp mean snap} (absent), \texttt{multiphase bp theta mo\allowbreak de}
+(\texttt{certificate}) and \texttt{multiphase bp verbose} (\texttt{.false.}).
+It is enabled with the ordinary control-file entries:
+\begin{verbatim}
+time integration = explicit
+explicit method = SSPRK33
+simulation type = time-accurate
+multiphase bp limiter = .true.
+compute time derivative after timestep = .true.
+\end{verbatim}
+The explicit method may also be \texttt{RK3}, the three-stage Williamson
+Runge--Kutta method. When \texttt{explicit method} is absent the time integrator
+selects RK3, which this option accepts. No other explicit method is accepted:
+Euler, RK5, SSPRK43, Euler--RK3, LSERK14-4 and ML-RK3 are refused, as are IMEX
+and MixedRK.
+
+This path requires \texttt{time integration = explicit}, a time-accurate
+simulation and \texttt{compute time deriv\allowbreak ative after timestep = .true.}; it also
+requires fresh initialization, a positive finite initial \texttt{dt}, fixed mesh
+and orders, and \texttt{COMM=SEQUENTIAL}; OpenMP remains available.
+CFL and DCFL controls, general adaptive stepping and p-adaptation must
+not be specified, \texttt{restart}, \texttt{local time stepping}, \texttt{local dt}, \texttt{dual
+time stepping} and \texttt{limit timestep} must be off (absent or \texttt{.false.}), while the normal
+final-time and time-output clipping remains available. \texttt{limit timestep}
+is read from the control file directly, so it is refused for RK3 as well, where
+the upstream stage limiter leaves its own flag false. The requested number of
+time steps limits the accepted steps, and has to be large enough to reach the
+final time after a step-size reduction. The build must use binary64 reals and
+must not use OpenACC or MPI. With \texttt{multiphase bp retry = .true.} the mesh
+must be static: an active immersed boundary or an actuator line stops the run
+before the first step, because the rollback covers the solution only. The multiphase
+path does not construct particles, so this check does not read the particle
+member, which is undefined there. Most of these requirements are checked once,
+at configuration; the static-mesh requirement is checked when integration
+starts, and the step size and the stepping mode are checked again before every
+step: \texttt{dt} must be finite, positive and no larger than the configured
+value. A rejection prints \texttt{BP\_CONFIG rejected}, followed by a
+symbolic \texttt{status=} and a \texttt{reason=} naming what to change, and stops
+the run.
+
+The configuration check accepts any polynomial degree in $[0,32]$, but the
+default \texttt{certificate} mode carries a tighter limit that shows only while
+the solver runs. Both modes build one Bernstein transform for every polynomial
+degree at configuration and screen the transforms at every evaluation; a
+transform whose condition number reaches $1/\varepsilon$ is refused. In
+\texttt{certificate} mode the kernel additionally refuses an element once the
+conditioning risk estimate of its one-dimensional Bernstein transform exceeds
+the certificate tolerance: on a
+single element outside the solver build that refusal was measured to start at
+degree 7 on Gauss--Lobatto nodes and at degree 6 on Gauss nodes, and degrees up
+to 6 and 5 respectively were accepted. A refused element carries the status
+\texttt{UNRELIABLE\_TRANSFORM} with the reason
+\texttt{CERTIFICATE\_BELOW\_TRANSFORM\_NOISE}, and that status is not retried, so
+the run stops at the first stage that meets it.
+\texttt{multiphase bp theta mode = nodal} builds and screens the transforms but
+does not apply them: it takes no envelope, makes no subdivision and issues no
+certificate, so the certificate's coefficient-factor order limit does not apply
+to it, while the transform's own condition-number limit still does.
+
+BP acts on the MU concentration in $[0,1]$ after each stage of SSPRK33 or RK3.
+When every element mean is admissible, the local Bernstein certificate and a
+single mean-centred contraction preserve each discrete Jacobian-weighted element
+integral within floating-point tolerance, and the limiter writes only the
+concentration component; the other four stored components are left untouched by
+the limiter in every case. A mean lying within the kernel's floating-point
+uncertainty band of a bound is treated as lying exactly on the bound. If any
+element mean is genuinely outside the band in force---the built-in band of
+$256\,\varepsilon$, or the band set by \texttt{multiphase bp mean snap}---no
+element is modified and the whole step is rejected. There is no projection, no
+redistribution of concentration mass between elements and no fallback path, the
+limiter being local and, when no mean snap is set, preserving the concentration
+integral of each element by construction. It does not guarantee physical
+momentum or energy behaviour, which must be measured separately. It is also
+separate from the density and pressure positivity options \texttt{limit
+timestep} and \texttt{limiter minimum}, which enable the Zhang--Shu limiter in
+the compressible builds and are an empty stub under MULTIPHASE.
+
+The contraction aims at bounds pulled inwards by the store margin
+$\mathrm{floor} = 10\,\varepsilon\,(u-\ell)$, that is $2.22\times10^{-15}$
+for $[\ell,u]=[0,1]$, so that the committed concentration is still inside
+$[0,1]$ once it has been rounded to working precision on the way into storage;
+the feasibility test on the element mean, the snap band and the certificate
+results all keep the original bounds. An element certified against $[0,1]$ whose
+enclosure still reaches into the margin band is therefore contracted, and counted
+as \texttt{scaled}, although $1-\theta$ is of the order of $10^{-15}$, while an
+element that is exactly constant on a bound is left bit for bit as it was.
+
+In \texttt{certificate} mode every element of every stage is checked for the
+backward residual of the Lagrange-to-Bernstein transform and the Bernstein leaf
+enclosure; in both \texttt{certificate} and \texttt{nodal} modes every element is
+checked for the feasibility of the element mean and the mass change caused by the
+rescaling. After the next
+time-derivative evaluation the concentration the derivative copied must equal the
+committed \texttt{QNS(IMC)} in every element; this refresh check reports
+\texttt{consistency}, the largest difference, and a disagreement prints
+\texttt{BP\_REFRESH\_FAILURE} and stops the run. The production limiter has no
+density or chemical-potential residual of its own, and the component tests
+additionally check the refreshed density and chemical potential. Three further
+checks concern only the kernel's own floating-point behaviour and no property of
+the solution: constant preservation, the whole-element round trip, and dyadic
+subdivision consistency. Those are disabled on the solver path and are asserted
+by the component tests in
+\texttt{Solver/test/Components/BoundPreservingKernel} instead, so they are a
+component-test-time guarantee and not a runtime one. The accept/reject
+certificate and the contraction factor are identical either way.
+
+Two component test suites accompany the limiter:
+\texttt{BoundPreservingKernel} (14 suites, 318 assertions) covers the element
+kernel; \texttt{BoundPreservingMultiphase} (17 suites, 439 assertions) covers
+the configuration, the evaluate, commit and refresh sequence, the log records
+and complete SSPRK33 and RK3 steps with and without the limiter, including a
+rejected step recomputed at half the step size.
+
+By default, \texttt{multiphase bp retry = .true.} rejects the entire step
+whenever an element mean is genuinely inadmissible. SSPRK33 restores all five MU
+components from \texttt{G\_NS}, which holds the state at the start of the step.
+RK3 cannot do that, because its \texttt{G\_NS} accumulates the stage derivatives:
+the limiter keeps a private copy of the full \texttt{QNS} of every element at the
+start of each RK3 step, allocated only when RK3 is configured and saved once per
+step before the attempt loop, whether or not the retry key is set, and restores
+from that copy. If the copy is not
+valid the run stops; RK3 never falls back to \texttt{G\_NS}. In both methods the
+retry starts again at the first stage, rejected attempts do not advance time,
+accepted-step counts, monitors or scheduled output, and the reduced step size is
+retained after success. Only the status \texttt{INFEASIBLE\_MEAN} is retried;
+every other failing status reports a condition that a smaller step would not
+remove, such as an unsupported configuration, a transform too ill-conditioned to
+certify, or an internal defect, so it stops the run at once (when both
+\texttt{INFEASIBLE\_MEAN} and a non-mean failure occur in the same stage, the
+non-mean failure takes priority and stops the run without retrying). Setting
+\texttt{multiphase bp retry = .false.} removes the halving only, and no
+alternative repair exists to be enabled in its place.
+
+The run stops in the same way in both settings, either at the first inadmissible
+mean or when a further halving would take \texttt{dt} below $10^{-6}$ times the
+configured initial step size. The log then shows the failing \texttt{BP\_STAGE}
+record, a \texttt{BP\_FAILURE\_META} record naming the element and its mean, and
+finally
+\begin{verbatim}
+BP_FAILURE iter=... stage=... element=... status=INFEASIBLE_MEAN reason=...
+ERROR STOP BP stage interface rejected
+\end{verbatim}
+The record name separates the two failure classes: \texttt{BP\_CONFIG rejected}
+is a configuration or step-size rejection, \texttt{BP\_FAILURE} is a numerical
+rejection raised while the solver is running. For the first failing element of a
+run only, \texttt{BP\_FAILURE\_META} is followed by \texttt{BP\_FAILURE\_NODE}
+and \texttt{BP\_FAILURE\_POINT} lines carrying the nodal concentration and
+Jacobian; later failures print
+\texttt{BP\_FAILURE\_DUMP ... nodal\_dump=suppressed}. A run that exhausts the
+requested number of time steps before reaching the final time stops normally and
+does not take this path, whether or not BP halved the step along the way.
+
+In cases whose interface moves, the element means of the MU discretization can
+leave $[0,1]$. The limiter then rejects the whole step and halves \texttt{dt} as
+described above, and the run may stop advancing in physical time: either the
+accepted steps become so small that \texttt{number of time steps} is used up, or
+the halving limit is reached. The mean is the centre of the contraction, so no
+contraction factor repairs an inadmissible mean; this is a property of the model
+and its discretization.
+
+\texttt{multiphase bp theta mode} selects which contraction factor $\theta$ the
+kernel computes, and it is the only key that changes the bound certificate.
+\texttt{certificate}, the default, is the whole-element path described above: the
+nodal values are transformed to Bernstein control points, subdivided, and the
+element is certified against the bounds before and after the contraction, so
+$\theta$ is conservative; this mode carries the polynomial degree limit stated
+above. \texttt{nodal} takes the classic minimum ratio over the element's own
+nodes, with no envelope, no subdivision and no certificate: for a feasible
+element the kernel reports \texttt{NODAL\_UNCHANGED}, \texttt{NODAL\_SCALED} or
+\texttt{NODAL\_FAILED\_AFTER\_SCALING} (while infeasible means and input,
+geometry or transform rejections keep their general statuses)
+and leaves the certificate at \texttt{NONE}, so a nodal run cannot be read as a
+certified one, and nothing is proved between the nodes. The transforms are still
+built and screened in this mode, but they are not applied. Both modes contract
+about the same mean, so the element integral is preserved in either, and both are
+read against the same store margin. The value is read without regard to case or
+surrounding blanks, and anything else is refused at configuration with
+\texttt{status=INVALID\_CONFIG} and a \texttt{reason=} naming the key. The mode
+in force, and the store margin in force, are printed as the entries \texttt{Theta
+mode} and \texttt{Store margin} of the description section
+\texttt{Bound-preserving limiter}.
+
+\texttt{multiphase bp mean snap} sets the nominal band parameter $S$, in state
+units, for snapping an element mean onto a bound. It is absent by default:
+absent, or set to $0$, nothing is assigned, the limiter keeps its built-in
+nominal band of $256\,\varepsilon$ ($5.68\times10^{-14}$ when
+$\lvert\text{mean}\rvert \le 1$), and the run is unchanged. The kernel evaluates
+the actual snap threshold $\delta_{\text{mean}} = S\max(1,\lvert\text{mean}\rvert)$,
+which equals $S$ whenever $\lvert\text{mean}\rvert \le 1$ and scales slightly
+above $S$ when $\lvert\text{mean}\rvert > 1$. The nominal band in force is
+printed as the entry \texttt{Mean snap band} of the description section, while
+\texttt{BP\_FAILURE\_META} prints the element's scaled \texttt{delta\_mean} on a
+failing stage.
+
+The key does not change the bound certificate or the admissible set: the entries
+\texttt{Lower bound} and \texttt{Upper bound} of the description section stay $0$
+and $1$, and the committed concentration is still bounded in $[0,1]$ exactly,
+because a snapped mean lies exactly \emph{on} the bound. What it trades is mass:
+the concentration that had drifted past the bound is discarded when the mean is
+put back onto it. Phase conservation is therefore no longer part of what the
+limiter gives, and any run that sets this key must report its measured mass
+drift. It changes the quality of the result, not the bound certificate.
+
+A value is accepted when it is finite and equal to $0$, or at least the built-in
+band and at most $10^{-3}$. Every other value is refused at configuration, before
+the first step, with \texttt{status=INVALID\_CONFIG} and a \texttt{reason=}
+naming the key, including a value strictly between $0$ and the built-in band,
+which would narrow the band instead of widening it. Above the ceiling the key
+would silently suppress step rejection and absorb mean overshoots into
+phase-mass drift on any case whose overshoot is smaller than the snap; the ceiling expresses no judgement about an acceptable
+tolerance. Under the quartic polynomial chemical potential, a pure-phase element puts a
+cell mean directly on a bound ($c=0$ or $c=1$), leaving no interior margin when
+artificial-compressibility divergence perturbs the mean slightly beyond the
+built-in rounding band.
+
+Enabled runs print the description section \texttt{Bound-preserving limiter}
+after the description of the time integrator, \texttt{BP\_RETRY} records in the
+normal solver log, and additionally the per-stage records \texttt{BP\_STAGE} and
+\texttt{BP\_REFRESH} when \texttt{multiphase bp verbose = .true.} (default
+\texttt{.false.}; a failing \texttt{BP\_STAGE} is printed either way). The
+description section has ten entries: \texttt{Lower bound}, \texttt{Upper bound},
+\texttt{Theta mode}, \texttt{Step retry}, \texttt{Minimum retry dt}, \texttt{Mean
+snap band}, \texttt{Store margin}, \texttt{Subdivision depths}, \texttt{Verbose}
+and \texttt{Step table}. Every accepted step is written and flushed as one row of
+the step table \texttt{<stem>.bplimiter} beside the solution file, where
+\texttt{<stem>} is the \texttt{solution file name} without its extension; the
+table is written with \texttt{MODE=HPC} as well, where the residual file is not.
+The table header repeats the nine other description entries, and the column
+line has 15 columns: \texttt{\#Iteration}, \texttt{Time},
+\texttt{dt}, \texttt{attempts}, \texttt{rejected-total},
+\texttt{scaled-cell-stages}, \texttt{min-theta}, \texttt{max-integral-ratio},
+\texttt{max-coefficient-ratio}, \texttt{max-snapped-mean-excess},
+\texttt{max-rejected-mean-excess}, \texttt{min-c-node}, \texttt{max-c-no\allowbreak de},
+\texttt{min-c-mean} and \texttt{max-c-mean}. The refresh record carries
+\texttt{consistency} only; there is no \texttt{mu\_residual}, \texttt{mu\_ratio}
+or \texttt{max-mu-ratio} entry in this program. A run that is not stopped by a
+failure ends with the summary section \texttt{Bound-preserving limiter summary}.
+The accepted times and step sizes in the columns \texttt{Time} and \texttt{dt} of
+the step table are the ones to use when comparing recovered runs. An accepted
+step whose size disagrees with the scheduled output events prints
+\texttt{BP\_COMMIT} and stops.
+
+The Bernstein kernel assumes IEEE double precision with round-to-nearest and a
+build that does not reassociate or contract the written expressions; on x86-64
+the \texttt{RELEASE} and \texttt{DEBUG} flags of \texttt{Makefile.in} satisfy
+this, the \texttt{HPC} flags do not, and \texttt{bp\_configure} does not check the
+build mode. A \texttt{MODE=HPC} run therefore still writes the step table, but
+the certificate's floating-point premise is outside what those flags guarantee.
+
+The field-by-field description of every record, of the description section and
+of the step table, and the key table with the five keys, their types and
+defaults, are in the Markdown manual page ``Explicit Solvers''
+(\texttt{doc/pages/user\_manual/explicit-solvers.md}), which this section
+summarises; the solver source is the arbiter for both, and they must be reviewed
+together after any change to the BP layer.
+
+
+Two example cases accompany the limiter:
+\texttt{Solver/test/Multiphase/BPSnell}, a two-fluid interface case derived from
+\texttt{Snell} on which the unconstrained polynomial leaves $[0,1]$ between
+quadrature nodes while the limiter keeps all committed nodal values and element
+means admissible without changing phase mass, and
+\texttt{Solver/test/Multiphase/BPPeriodicDroplet}, a periodic elliptical droplet
+with equal densities and no gravity on which the concentration integral is
+asserted unchanged with the limiter off and on. Both cases use \texttt{explicit
+method = SSPRK33} with the standard \texttt{SETUP/ProblemFile.f90}, test
+Makefile and control-file workflow; RK3 is covered by the component tests in
+\texttt{BoundPreservingMultiphase} (a step without the limiter, an accepted step
+and a rejected step recomputed at half the step size), not by a full-case run,
+and no RK3-specific mean-bound, energy or convergence-order result is claimed.
+
 \section{Particles}
 
 \boxed{\centering \textit{WARNING: Lagrangian particles are only implemented for the compressible Navier Stokes (horses.ns binary)}}\vspace{1ex}

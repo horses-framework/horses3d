@@ -14,6 +14,10 @@ MODULE ExplicitMethods
    use DGSEMClass, only: ComputeTimeDerivative_f
    use ParticlesClass
    use PhysicsStorage, only: CTD_IGNORE_MODE
+#ifdef MULTIPHASE
+   use MUBoundPreservingLimiter, only: bp_enabled, bp_begin_step, bp_after_derivative, &
+                                       bp_after_stage, bp_end_step, bp_save_step_start
+#endif
    IMPLICIT NONE
 
    private
@@ -682,6 +686,8 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
 #else
       logical            :: particles
 #endif
+      ! The step retry of the bound-preserving limiter reduces deltaT in place: the actual
+      ! argument must be a variable
       REAL(KIND=RP)   :: t, deltaT, tk
       real(kind=RP), allocatable, dimension(:), intent(in), optional :: dt_vec
       procedure(ComputeTimeDerivative_f)    :: ComputeTimeDerivative
@@ -701,14 +707,27 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
 
       INTEGER :: i, j, k, id
       logical :: updateQLowRK
+#ifdef MULTIPHASE
+      logical :: bp_retry
+#endif
 
       if (present(dtAdaptation)) then
          updateQLowRK = dtAdaptation
       else
          updateQLowRK = .false.
       end if
+!
+!     With the limiter on, TakeRK3Step keeps its own start-of-step copy: G_NS
+!     accumulates the stage derivatives and cannot be restored as a state
+!
+#ifdef MULTIPHASE
+      if (bp_enabled) then
+         call bp_begin_step(deltaT, present(dt_vec), dts, dtAdaptation, iter)
+         call bp_save_step_start(mesh)
+      end if
+#endif
 
-      if (present(dt_vec)) then   
+      if (present(dt_vec)) then
          
          do k = 1,3
             tk = t + b(k)*deltaT
@@ -744,10 +763,28 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
          end do ! k
 
       else
-
+!
+!        The scalar step is wrapped in an attempt loop: a rejected stage
+!        restores the start-of-step state and the retry starts again at stage 1
+!
+#ifdef MULTIPHASE
+         bp_attempt_loop: do
+            if (bp_enabled) then
+!$omp parallel do
+               do id = 1, size(mesh % elements)
+#ifdef FLOW
+                  mesh % elements(id) % storage % G_NS = 0.0_RP
+#endif
+               end do
+!$omp end parallel do
+            end if
+#endif
          do k = 1,3
             tk = t + b(k)*deltaT
             call ComputeTimeDerivative( mesh, particles, tk, CTD_IGNORE_MODE)
+#ifdef MULTIPHASE
+            if (bp_enabled) call bp_after_derivative(mesh)
+#endif
             if ( present(dts) ) then
                if (dts) call ComputePseudoTimeDerivative(mesh, tk, global_dt)
             end if
@@ -755,7 +792,7 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
             if (k==1 .and. updateQLowRK) then
 !$omp parallel do schedule(runtime)
                do id = 1, SIZE( mesh % elements )
-#ifdef FLOW 
+#ifdef FLOW
                   mesh % elements(id) % storage % QLowRK = mesh % elements(id) % storage % Q + deltaT*mesh % elements(id) % storage % QDot
 #endif
                end do ! id
@@ -776,12 +813,25 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
             end do ! id
 !$omp end parallel do
 
+#ifdef MULTIPHASE
+            if (bp_enabled) then
+               call bp_after_stage(mesh, k, deltaT, bp_retry)
+               if (bp_retry) cycle bp_attempt_loop
+            end if
+#endif
          end do ! k
+#ifdef MULTIPHASE
+         exit bp_attempt_loop
+         end do bp_attempt_loop
+#endif
 
       end if
 !
 !     To obtain the updated residuals
       if ( CTD_AFTER_STEPS ) CALL ComputeTimeDerivative( mesh, particles, t+deltaT, CTD_IGNORE_MODE)
+#ifdef MULTIPHASE
+      if (bp_enabled) call bp_end_step(mesh, t, deltaT, CTD_AFTER_STEPS)
+#endif
 
       call checkForNan(mesh, t)
 
@@ -994,6 +1044,8 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
       logical                                     :: particles
 #endif
       real(RP)                                    :: t
+      ! The step retry of the bound-preserving limiter reduces deltaT in place: the actual
+      ! argument must be a variable
       real(RP)                                    :: deltaT
       procedure(ComputeTimeDerivative_f)          :: ComputeTimeDerivative
       real(RP), allocatable, optional, intent(in) :: dt_vec(:)
@@ -1012,7 +1064,13 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
       real(RP), parameter :: d(3) = [0.0_RP, 1.0_RP,        0.5_RP]
       real(RP) :: tk
       integer  :: i, j, k, id
+#ifdef MULTIPHASE
+      logical  :: bp_retry
+#endif
 
+#ifdef MULTIPHASE
+      if (bp_enabled) call bp_begin_step(deltaT, present(dt_vec), dts, dtAdaptation, iter)
+#endif
 
       if (present(dt_vec)) then
 
@@ -1065,9 +1123,15 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
          end do
 !$omp end parallel do
 
+#ifdef MULTIPHASE
+         bp_attempt_loop: do
+#endif
          do k = 1, 3
             tk = t + d(k) * deltaT
             call ComputeTimeDerivative( mesh, particles, tk, CTD_IGNORE_MODE)
+#ifdef MULTIPHASE
+            if (bp_enabled) call bp_after_derivative(mesh)
+#endif
             if ( present(dts) ) then
                if (dts) call ComputePseudoTimeDerivative(mesh, tk, global_dt)
             end if
@@ -1090,12 +1154,25 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
                call stage_limiter(mesh)
             end if
 
+#ifdef MULTIPHASE
+            if (bp_enabled) then
+               call bp_after_stage(mesh, k, deltaT, bp_retry)
+               if (bp_retry) cycle bp_attempt_loop
+            end if
+#endif
          end do ! k
+#ifdef MULTIPHASE
+         exit bp_attempt_loop
+         end do bp_attempt_loop
+#endif
 
       end if
 !
 !     To obtain the updated residuals
       if ( CTD_AFTER_STEPS ) CALL ComputeTimeDerivative( mesh, particles, t+deltaT, CTD_IGNORE_MODE)
+#ifdef MULTIPHASE
+      if (bp_enabled) call bp_end_step(mesh, t, deltaT, CTD_AFTER_STEPS)
+#endif
 
       call checkForNan(mesh, t)
 

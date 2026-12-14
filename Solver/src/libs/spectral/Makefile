@@ -14,7 +14,8 @@ MOD_FLAG?=-J
 LIBOBJS = 	./build/LegendreAlgorithms.o \
 		./build/InterpolationAndDerivatives.o \
 		./build/NodalStorageClass.o \
-		./build/InterpolationMatrices.o
+		./build/InterpolationMatrices.o \
+		./build/BoundPreservingBernstein.o
 
 
 LIB = spectral

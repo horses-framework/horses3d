@@ -417,6 +417,50 @@ jobs:
           ./horses3d.mu MLRK_InterfaceSolution.control
         if: ('!cancelled()')
 
+#
+# 12) BPSnell
+# ----------------------------
+      - name: Build BPSnell
+        working-directory: ./Solver/test/Multiphase/BPSnell/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run BPSnell
+        working-directory: ./Solver/test/Multiphase/BPSnell
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu bp_snell.control
+          ./horses3d.mu bp_snell_bpoff.control
+        if: '!cancelled()'
+
+#
+# 13) BPPeriodicDroplet
+# ----------------------------
+      - name: Build BPPeriodicDroplet
+        working-directory: ./Solver/test/Multiphase/BPPeriodicDroplet/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run BPPeriodicDroplet
+        working-directory: ./Solver/test/Multiphase/BPPeriodicDroplet
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu bp_droplet.control
+          ./horses3d.mu bp_droplet_bpoff.control
+        if: '!cancelled()'
+
 ########################################################################
 #######                      INCOMPRESSIBLE                     ########
 ########################################################################

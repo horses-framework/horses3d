@@ -1,0 +1,24 @@
+###################################################
+#		Dependencies 			  #
+###################################################
+# Module dependencies of the bound-preserving limiter and of the multiphase modules that use it
+./build_mu/MUBoundPreservingLimiter.o: ./build_mu/BoundPreservingStage.o
+./build_mu/ExplicitMethods.o:          ./build_mu/MUBoundPreservingLimiter.o
+./build_mu/AnisFASMultigridClass.o:    ./build_mu/ExplicitMethods.o
+./build_mu/FASMultigridClass.o:        ./build_mu/ExplicitMethods.o
+./build_mu/MultiTauEstimationClass.o:  ./build_mu/AnisFASMultigridClass.o
+./build_mu/pAdaptationClassTE.o:       ./build_mu/ExplicitMethods.o \
+                                       ./build_mu/AnisFASMultigridClass.o \
+                                       ./build_mu/FASMultigridClass.o \
+                                       ./build_mu/MultiTauEstimationClass.o
+./build_mu/pAdaptationClassRL.o:       ./build_mu/ExplicitMethods.o \
+                                       ./build_mu/AnisFASMultigridClass.o \
+                                       ./build_mu/MultiTauEstimationClass.o
+./build_mu/TimeIntegrator.o:           ./build_mu/BoundPreservingStage.o \
+                                       ./build_mu/MUBoundPreservingLimiter.o \
+                                       ./build_mu/ExplicitMethods.o \
+                                       ./build_mu/AnisFASMultigridClass.o \
+                                       ./build_mu/FASMultigridClass.o \
+                                       ./build_mu/MultiTauEstimationClass.o \
+                                       ./build_mu/pAdaptationClassTE.o \
+                                       ./build_mu/pAdaptationClassRL.o

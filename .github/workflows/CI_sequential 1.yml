@@ -269,6 +269,42 @@ jobs:
           ./bin/MultiphaseInterfacePenalty MUInterfacePenalty.control
         if: '!cancelled()'
 
+#
+# 8) BOUNDPRESERVINGKERNEL TEST
+# -----------------------------
+
+      - name: Build BoundPreservingKernel
+        working-directory: ./Solver/test/Components/BoundPreservingKernel
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run BoundPreservingKernel
+        working-directory: ./Solver/test/Components/BoundPreservingKernel
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./bin/BoundPreservingKernel
+        if: '!cancelled()'
+
+#
+# 9) BOUNDPRESERVINGMULTIPHASE TEST
+# ---------------------------------
+
+      - name: Build BoundPreservingMultiphase
+        working-directory: ./Solver/test/Components/BoundPreservingMultiphase
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run BoundPreservingMultiphase
+        working-directory: ./Solver/test/Components/BoundPreservingMultiphase
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./bin/BoundPreservingMultiphase
+        if: '!cancelled()'
+
 ########################################################################
 #######                         EULER                           ########
 ########################################################################
