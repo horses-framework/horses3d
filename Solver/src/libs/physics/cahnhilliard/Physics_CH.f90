@@ -4,11 +4,13 @@ module Physics_CH
       USE SMConstants
       USE PhysicsStorage_CH
       use FluidData_CH, only: multiphase
+      use FluidData_CH, only: Multiphase_t, CHEMFE_LOGARITHMIC
       IMPLICIT NONE
 
       private
       public  CHDivergenceFlux, AddQuarticDWPDerivative, QuarticDWP
       public  Multiphase_AddChemFEDerivative
+      public  Multiphase_ChemFreeEnergy
       public  PoiseuilleFlow
 !
 !     ---------
@@ -61,10 +63,57 @@ module Physics_CH
          implicit none
          real(kind=RP), intent(in)    :: c
          real(kind=RP), intent(inout) :: mu
-         
+!
+!        Logarithmic potential, when selected: theta ln(c/(1-c)) + thetaC (1-2c) inside
+!        [regC(1), regC(2)] and its first-order Taylor expansion about the nearer end outside,
+!        with coefficients stored in the multiphase object. Otherwise the polynomial potential.
+!
+         if ( multiphase % chemFE == CHEMFE_LOGARITHMIC ) then
+            if ( c < multiphase % regC(1) ) then
+               mu = mu + multiphase % regDFE(1) + multiphase % regD2FE(1) * (c - multiphase % regC(1))
+            else if ( c > multiphase % regC(2) ) then
+               mu = mu + multiphase % regDFE(2) + multiphase % regD2FE(2) * (c - multiphase % regC(2))
+            else
+               mu = mu + multiphase % theta * log(c / (1.0_RP - c)) + multiphase % thetaC * (1.0_RP - 2.0_RP * c)
+            end if
+            return
+         end if
+
          mu = mu + 48.0_RP * multiphase % sigma * multiphase % invEps * c*(c-1.0_RP)*(c-0.5_RP)
 
       end subroutine Multiphase_AddChemFEDerivative
+!
+!     Chemical free energy density with the pure phases at zero. Logarithmic potential:
+!     f_D(c) - f_D(c_-) inside [regC(1), regC(2)], and outside the second-order Taylor
+!     expansion about the nearer end, so the density is twice continuously differentiable
+!     and its derivative is the one Multiphase_AddChemFEDerivative adds. Polynomial
+!     potential: the density 12 sigma/eps c^2 (1-c)^2, whose pure-phase value is zero
+!     already. The coefficients are passed as an argument so that the function can also be
+!     called from a problem file, whose copy of the module variable is not set by the solver.
+!
+      elemental function Multiphase_ChemFreeEnergy(c, mp) result(f)
+         implicit none
+         real(kind=RP),      intent(in) :: c
+         type(Multiphase_t), intent(in) :: mp
+         real(kind=RP)                  :: f
+         real(kind=RP)                  :: dc
+
+         if ( mp % chemFE == CHEMFE_LOGARITHMIC ) then
+            if ( c < mp % regC(1) ) then
+               dc = c - mp % regC(1)
+               f  = mp % regFE(1) + dc * (mp % regDFE(1) + 0.5_RP * mp % regD2FE(1) * dc)
+            else if ( c > mp % regC(2) ) then
+               dc = c - mp % regC(2)
+               f  = mp % regFE(2) + dc * (mp % regDFE(2) + 0.5_RP * mp % regD2FE(2) * dc)
+            else
+               f  = mp % theta * (c*log(c) + (1.0_RP - c)*log(1.0_RP - c)) + mp % thetaC * c * (1.0_RP - c) &
+                  - mp % feEq
+            end if
+         else
+            f = 12.0_RP * mp % sigma * mp % invEps * c * c * (1.0_RP - c)**2
+         end if
+
+      end function Multiphase_ChemFreeEnergy
 
       elemental subroutine QuarticDWP(c, f)
          implicit none

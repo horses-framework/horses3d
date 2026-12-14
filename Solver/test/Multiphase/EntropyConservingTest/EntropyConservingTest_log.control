@@ -1,0 +1,64 @@
+! Solver regression for the optional logarithmic potential.
+! Reuses the entropy-test mesh, initial state and short window.
+                          Mesh file name = "../Pipe/MESH/Pipe_L10_D1_xie.mesh"
+                      Solution file name = "./RESULTS/EntropyConservingTest_log.hsol"
+                                 Restart = .false.
+                       Restart file name = ./RESULTS/Pipe_L10_D1_xie.hsol
+
+                reference velocity (m/s) = 1.0
+                      velocity direction = [0.0, 0.0, 1.0]
+                  Number of fluids (1/2) = 2
+                fluid 1 density (kg/m^3) = 1.0
+                fluid 2 density (kg/m^3) = 5.0
+                fluid 1 viscosity (Pa.s) = 0.005
+                fluid 2 viscosity (Pa.s) = 0.01
+        chem characteristic time (s) = 38.16
+                     interface width (m) = 0.0424
+                 Interface tension (N/m) = 0.00025
+       artificial compressibility factor = 1000.0
+
+                        Polynomial order = 3
+                    Discretization nodes = Gauss-Lobatto
+                          Riemann solver = Central
+                  Viscous discretization = BR1
+            Cahn-Hilliard discretization = BR1
+                       Penalty parameter = 0.0
+
+                        Time integration = Explicit
+  Compute time derivative after timestep = .true.
+                                      dt = 1.0e-05
+                    Number of time steps = 20
+                         Output interval = 1
+                         Simulation type = time-accurate
+                 Convergence tolerance = 1.0d-10
+                              Final time = 10000.0
+                           Autosave mode = iteration
+                       Autosave interval = 1000
+#define Jacobian
+type = 1
+#end
+
+#define boundary inlet
+   type = NoSlipWall
+#end
+
+#define boundary outlet
+   type = NoSlipWall
+#end
+
+#define boundary pipe
+   type = NoSlipWall
+#end
+
+#define volume monitor 1
+   name = entropy rate
+   variable = entropy rate
+#end
+
+#define volume monitor 2
+   name = entropy bal
+   variable = entropy balance
+#end
+
+multiphase chemical free energy = logarithmic
+explicit method = RK3

@@ -18,6 +18,156 @@
 !//////////////////////////////////////////////////////////////////////// 
 ! 
 #include "Includes.h"
+#ifdef MULTIPHASE
+module EntropyConservingChemCheck
+   implicit none
+
+   private
+   public :: CheckChemicalPotential
+
+contains
+
+   subroutine CheckChemicalPotential(mesh, multiphase_, monitors, iter, logarithmic_test)
+      use SMConstants, only: RP, LINE_LENGTH
+      use FTAssertions, only: FTAssert
+      use HexMeshClass, only: HexMesh
+      use PhysicsStorage, only: IMC
+      use FluidData, only: Multiphase_t
+      use FluidData_CH, only: CHEMFE_POLYNOMIAL, CHEMFE_LOGARITHMIC
+      use MonitorsClass, only: Monitor_t
+      use FileReaders, only: ReadControlFile
+      use FTValueDictionaryClass, only: FTValueDictionary
+      use Physics_CHKeywordsModule, only: CHEM_FREE_ENERGY_KEY, CHEM_FE_POLYNOMIAL_NAME, CHEM_FE_LOGARITHMIC_NAME
+      use Utilities, only: toLower
+      use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+      class(HexMesh),     intent(in)  :: mesh
+      type(Multiphase_t), intent(in)  :: multiphase_
+      type(Monitor_t),    intent(in)  :: monitors
+      integer,            intent(in)  :: iter
+      logical,            intent(out) :: logarithmic_test
+      type(FTValueDictionary)         :: control
+      character(len=LINE_LENGTH)      :: requested
+      integer                         :: expected_potential, expected_steps, eID, i, j, k, eq
+      integer                         :: nx, ny, nz
+!     Same scaled recomputation budget as the existing chemical-potential diagnostic.
+      real(RP), parameter             :: MU_CHECK_ULPS = 256._RP
+      real(RP)                        :: c, lap, dfe, polynomial_dfe, tau, mu_ratio, separation, mu_error, point_separation
+      real(RP)                        :: mu_val, mon1, mon2
+      logical                         :: finite_state, check_ok
+
+      call control % initWithSize(16)
+      call ReadControlFile(control)
+      requested = CHEM_FE_POLYNOMIAL_NAME
+      if (control % containsKey(CHEM_FREE_ENERGY_KEY)) &
+         requested = control % stringValueForKey(CHEM_FREE_ENERGY_KEY, LINE_LENGTH)
+      call toLower(requested)
+      expected_steps = control % integerValueForKey("number of time steps")
+      call control % destruct()
+      logarithmic_test = trim(requested) == CHEM_FE_LOGARITHMIC_NAME
+      select case (trim(requested))
+      case (CHEM_FE_POLYNOMIAL_NAME)
+         expected_potential = CHEMFE_POLYNOMIAL
+      case (CHEM_FE_LOGARITHMIC_NAME)
+         expected_potential = CHEMFE_LOGARITHMIC
+      case default
+         call FTAssert(.false., "Requested chemical free energy is recognized")
+         return
+      end select
+      call FTAssert(multiphase_ % chemFE == expected_potential, "Requested and actual chemical free energy agree")
+      if (multiphase_ % chemFE /= expected_potential) return
+      call FTAssert(iter == expected_steps, "The specified number of steps is completed")
+
+      finite_state = .true.
+      do eID = 1, size(mesh % elements)
+         nx = mesh % elements(eID) % Nxyz(1)
+         ny = mesh % elements(eID) % Nxyz(2)
+         nz = mesh % elements(eID) % Nxyz(3)
+         do k = 0, nz
+            do j = 0, ny
+               do i = 0, nx
+                  do eq = lbound(mesh % elements(eID) % storage % QNS, 1), ubound(mesh % elements(eID) % storage % QNS, 1)
+                     if (.not. ieee_is_finite(mesh % elements(eID) % storage % QNS(eq,i,j,k))) finite_state = .false.
+                  end do
+                  if (.not. ieee_is_finite(mesh % elements(eID) % storage % c(1,i,j,k))) finite_state = .false.
+                  if (.not. ieee_is_finite(mesh % elements(eID) % storage % cDot(1,i,j,k))) finite_state = .false.
+                  if (.not. ieee_is_finite(mesh % elements(eID) % storage % mu(1,i,j,k))) finite_state = .false.
+               end do
+            end do
+         end do
+      end do
+      mon1 = monitors % volumeMonitors(1) % values(1,1)
+      mon2 = monitors % volumeMonitors(2) % values(1,1)
+      finite_state = finite_state .and. ieee_is_finite(mon1) .and. ieee_is_finite(mon2)
+      call FTAssert(finite_state, "State, chemical-potential fields and entropy monitors are finite")
+      if (.not. finite_state) return
+
+!     Use the committed concentration and the solver's retained discrete Laplacian.
+      mu_ratio = 0._RP
+      separation = 0._RP
+      do eID = 1, size(mesh % elements)
+         nx = mesh % elements(eID) % Nxyz(1)
+         ny = mesh % elements(eID) % Nxyz(2)
+         nz = mesh % elements(eID) % Nxyz(3)
+         do k = 0, nz
+            do j = 0, ny
+               do i = 0, nx
+                  c = mesh % elements(eID) % storage % QNS(IMC,i,j,k)
+                  mu_val = mesh % elements(eID) % storage % mu(1,i,j,k)
+                  lap = -1.5_RP * multiphase_ % eps * multiphase_ % sigma * mesh % elements(eID) % storage % cDot(1,i,j,k)
+                  polynomial_dfe = 48._RP * multiphase_ % sigma * multiphase_ % invEps * c*(c-1._RP)*(c-0.5_RP)
+                  dfe = polynomial_dfe
+                  if (logarithmic_test) then
+                     if (c < multiphase_ % regC(1)) then
+                        dfe = multiphase_ % regDFE(1) + multiphase_ % regD2FE(1)*(c-multiphase_ % regC(1))
+                     else if (c > multiphase_ % regC(2)) then
+                        dfe = multiphase_ % regDFE(2) + multiphase_ % regD2FE(2)*(c-multiphase_ % regC(2))
+                     else
+                        dfe = multiphase_ % theta*log(c/(1._RP-c)) + multiphase_ % thetaC*(1._RP-2._RP*c)
+                     end if
+                  end if
+                  tau = MU_CHECK_ULPS*epsilon(1._RP)*max(1._RP, abs(mu_val), abs(lap), abs(dfe))
+!                 Check every recomputed quantity before the maximum reduction.
+                  if (.not. (ieee_is_finite(lap) .and. ieee_is_finite(dfe) .and. &
+                             ieee_is_finite(polynomial_dfe) .and. ieee_is_finite(tau))) then
+                     finite_state = .false.
+                     cycle
+                  end if
+                  if (tau <= 0._RP) then
+                     finite_state = .false.
+                     cycle
+                  end if
+                  mu_error = abs(lap+dfe-mu_val)/tau
+                  point_separation = 0._RP
+                  if (logarithmic_test) point_separation = abs(dfe-polynomial_dfe)/tau
+                  if (.not. (ieee_is_finite(mu_error) .and. ieee_is_finite(point_separation))) then
+                     finite_state = .false.
+                     cycle
+                  end if
+                  mu_ratio = max(mu_ratio, mu_error)
+                  separation = max(separation, point_separation)
+               end do
+            end do
+         end do
+      end do
+      call FTAssert(finite_state, "Chemical-potential recomputation is finite")
+      check_ok = ieee_is_finite(mu_ratio)
+      if (check_ok) check_ok = mu_ratio <= 1._RP
+      call FTAssert(check_ok, "Stored chemical potential matches independent recomputation")
+      if (logarithmic_test) then
+         check_ok = ieee_is_finite(separation)
+         if (check_ok) check_ok = separation > 1._RP
+         call FTAssert(check_ok, "The state distinguishes logarithmic and polynomial potentials")
+      end if
+      write(6,'(A,A,A,I0,2(A,ES24.16E3))') "CHEMFE_CHECK potential=", trim(requested), " steps=", iter, &
+         " mu_ratio=", mu_ratio, " separation_ratio=", separation
+!     Report the existing entropy monitors; no new energy-monotonicity assertion is added.
+      write(6,'(A,2(A,ES24.16E3))') "CHEMFE_MONITORS", &
+         " entropy_rate=", mon1, &
+         " entropy_balance=", mon2
+   end subroutine CheckChemicalPotential
+
+end module EntropyConservingChemCheck
+#endif
 module ProblemFileFunctions
    implicit none
 
@@ -537,6 +687,9 @@ end module ProblemFileFunctions
             use PhysicsStorage
             use FluidData
             use MonitorsClass
+#ifdef MULTIPHASE
+            use EntropyConservingChemCheck, only: CheckChemicalPotential
+#endif
             IMPLICIT NONE
             CLASS(HexMesh)                        :: mesh
             REAL(KIND=RP)                         :: time
@@ -564,9 +717,19 @@ end module ProblemFileFunctions
             real(kind=RP), parameter              :: entropyRate_saved =-7.8535366149447299E+01_RP
             real(kind=RP), parameter              :: entropyBal_saved = 1.8474111129762605E-13_RP
             integer :: i
+#ifdef MULTIPHASE
+            logical :: logarithmic_test
+#endif
 
             CALL initializeSharedAssertionsManager
             sharedManager => sharedAssertionsManager()
+#ifdef MULTIPHASE
+!           Read the requested potential independently of the model returned by the solver.
+            call CheckChemicalPotential(mesh, multiphase_, monitors, iter, logarithmic_test)
+            if (logarithmic_test) then
+               testName = "Multiphase:: Log potential"
+            else
+#endif
             
             CALL FTAssertEqual(expectedValue = entropyRate_saved+1.0_RP, &
                                actualValue   = monitors % volumeMonitors(1) % values(1,1)+1.0_RP, &
@@ -603,11 +766,19 @@ end module ProblemFileFunctions
                                tol           = 1.d-11, &
                                msg           = "Energy Residual")
 
+#ifdef MULTIPHASE
+            end if
+#endif
+
             CALL sharedManager % summarizeAssertions(title = testName,iUnit = 6)
    
             IF ( sharedManager % numberOfAssertionFailures() == 0 )     THEN
                WRITE(6,*) testName, " ... Passed"
+#ifdef MULTIPHASE
+               WRITE(6,'(A,I0,A)') "Selected chemistry and stored chemical potential checked after ", iter, " steps."
+#else
                WRITE(6,*) "This test case has no expected solution yet, only checks the residual after 100 iterations."
+#endif
             ELSE
                WRITE(6,*) testName, " ... Failed"
                WRITE(6,*) "NOTE: Failure is expected when the max eigenvalue procedure is changed."
