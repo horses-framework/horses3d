@@ -14,6 +14,9 @@ PROG_TEST:=@PROG_NAME
 include $(HOME_DIR)/Makefile
 -include ./make.deps
 
+# Libraries a test needs besides the Navier-Stokes ones; a test sets them in its make.deps
+COMPONENT_LIBS?=
+
 # Include the local include path
 INCLUDE:=-I./include $(INCLUDE)
 
@@ -38,7 +41,7 @@ OBJS_HORSES_CASE_EXEC=$(foreach obj,$(OBJS_HORSES_CASE),./build/$(obj).o)
 allComponents: ./bin/$(PROG_TEST)
 
 ./bin/$(PROG_TEST): mkdirs mkdirsComponents horseslibs $(OBJS_HORSES_CASE) $(OBJS_CASE) ProblemFile1
-	$(FC) $(FFLAGS) -o ./bin/$(PROG_TEST) $(OBJS_HORSES_CASE_EXEC) $(OBJS_CASE_EXEC) $(HORSES_LIBS_NS) $(PROBLEM_LIB_NS) ./build/ProblemFile.o
+	$(FC) $(FFLAGS) -o ./bin/$(PROG_TEST) $(OBJS_HORSES_CASE_EXEC) $(OBJS_CASE_EXEC) $(COMPONENT_LIBS) $(HORSES_LIBS_NS) $(PROBLEM_LIB_NS) ./build/ProblemFile.o
 
 ##################################################
 ##################################################
