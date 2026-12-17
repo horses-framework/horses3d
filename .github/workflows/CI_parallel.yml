@@ -1294,7 +1294,7 @@ jobs:
 #
 # 42) Manufactured solution with h-mortars (hanging nodes)
 # --------------------------------------------------------
-#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#    Gauss nodes, 10 steps. The mesh is taken from the horses3d-meshes repository (see the top of the file)
 #
       - name: Build hMortars_MMS
         working-directory: ./Solver/test/NavierStokes/hMortars_MMS/SETUP
@@ -1312,11 +1312,11 @@ jobs:
           mpiexec -n 4 ./horses3d.ns hMortars_MMS_p3.control
         if: '!cancelled()'
 
-      - name: Run hMortars_MMS p=(3,3,1)
+      - name: Run hMortars_MMS p=(3,1,3)
         working-directory: ./Solver/test/NavierStokes/hMortars_MMS
         run: |
           source /opt/intel/oneapi/setvars.sh || true
-          mpiexec -n 4 ./horses3d.ns hMortars_MMS_p331.control
+          mpiexec -n 4 ./horses3d.ns hMortars_MMS_p313.control
         if: '!cancelled()'
 #
 # 43) Rotary periodic
