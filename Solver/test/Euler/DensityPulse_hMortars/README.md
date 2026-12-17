@@ -6,9 +6,6 @@ compared against the exact solution after one period. Total mass is checked at t
 **Gauss nodes**. [Appendix A](#appendix-a-gauss-vs-gauss-lobatto-nodes) compares them with Gauss-Lobatto
 nodes and explains the choice.
 
-Status: p-convergence study done for $N = 1$ to $4$; CI cases and references updated (section 6); time-error
-check running (see [Pending work](#pending-work)).
-
 ## 1. Mesh
 
 `MESH/BAND_mesh.h5` (HOPR, from `horses3d-meshes/cartesian-band-hanging-nodes/`), 55,022 linear hexahedra,
@@ -94,8 +91,7 @@ background state ($c = 2$) in the smallest elements, so $\Delta t$ is effectivel
 final step is clipped to land exactly on $t = 6$.
 
 A CFL-based $\Delta t$ was chosen over one fixed $\Delta t$ for all orders, which would make the low orders
-much more expensive. The RK3 error is estimated to stay well below the spatial error (see
-[Pending work](#pending-work)).
+much more expensive. The time error is negligible (section 5.5).
 
 ## 4. What is measured
 
@@ -208,6 +204,20 @@ lower bound for any single snapshot, not an accumulated error:
   pulse is back on finer elements.
 - **Mass** is constant to $6\cdot 10^{-15}$ relative in every saved snapshot ($N = 4$).
 
+### 5.5 Time error
+
+`DensityPulse_hMortars_conv_gauss_p4_cfl015.control` (`srun_conv_gauss_p4_cfl015.sh`) repeats the $N = 4$
+hanging-node run with half the CFL number:
+
+| `cfl` | $\Delta t$ | steps | $e_\rho$ | mass drift |
+|---|---|---|---|---|
+| 0.3 | 3.245e-4 | 18504 | 2.7359595799172122e-07 | 2.0e-14 |
+| 0.15 | 1.622e-4 | 36986 | 2.7356307362979584e-07 | 1.4e-14 |
+
+The two errors differ by $3.3\cdot 10^{-11}$, $1.2\cdot 10^{-4}$ of $e_\rho$. For a third-order scheme this puts the
+time error at `cfl = 0.3` at about $3.8\cdot 10^{-11}$, so every error in section 5 is spatial. $N = 4$ has the
+smallest spatial error, so the lower orders are even less affected.
+
 ## 6. CI cases
 
 Three short regression cases with Gauss nodes: 10 steps of $\Delta t = 10^{-6}$ from the initial condition. The
@@ -268,13 +278,6 @@ modules of the cluster where the study was run, so adapt the `module` lines to y
 | `srun_conv_gauss_p4_cfl015.sh` | time-error check, $N = 4$ with `cfl = 0.15` |
 | `srun_uniform_coarse_gauss.sh` | uniform coarse mesh, $N = 1$ to $4$ in one job |
 | `srun_ci_references.sh` | the three CI cases, to regenerate their reference values |
-
-## Pending work
-
-- [ ] Time-error check (`DensityPulse_hMortars_conv_gauss_p4_cfl015.control`, running): $N = 4$ with
-      `cfl = 0.15`. If $e_\rho$ stays close to $2.736\cdot 10^{-7}$, the time error is negligible. Result: **TBD**.
-- [x] New CI cases and references with Gauss nodes (section 6), and the CI steps in `CI_sequential 2.yml` and
-      `CI_parallel.yml`.
 
 ---
 
