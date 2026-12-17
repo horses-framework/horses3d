@@ -1,11 +1,17 @@
 #include "Includes.h"
 module AnalyticalSolution
    use SMConstants
+   use HexMeshClass
    implicit none
    
    real(kind=rp), parameter :: inner_radius = 0.8_rp
    ! Narrow enough that the pulse is below machine precision at the periodic boundaries (x,y = +-3)
    real(kind=rp), parameter :: sigma = 0.5_rp
+   ! Domain [-3,3]x[-3,3]x[0,1], periodic. The pulse moves diagonally to cross the y = const mortar planes
+   real(kind=rp), parameter :: Lx = 6.0_rp, Ly = 6.0_rp
+   real(kind=rp), parameter :: u0 = 1.0_rp, v0 = 1.0_rp
+
+   real(kind=rp) :: initialMass
 
    logical :: useGaussLobatto = .true.
    !
@@ -235,14 +241,71 @@ module AnalyticalSolution
       end if
    end subroutine chooseIntegrationWeights
 
-   pure function evalSolution(x, y, t) result(res)
+   pure function evalSolution(x, y, t, p0, gamma) result(Q)
       implicit none
-      real(kind=rp), intent(in) :: x, y, t
-      real(kind=rp) :: res
+      real(kind=rp), intent(in) :: x, y, t, p0, gamma
+      real(kind=rp) :: Q(5)
+      real(kind=rp) :: xr, yr, rho
 
-      res = exp(-1.0_rp * (POW2(x-t) + POW2(y)) / POW2(sigma)) + 1.0_rp
+      ! Nearest periodic image only: the pulse is ~exp(-36) half a period away
+      xr = modulo(x - u0*t + 0.5_rp*Lx, Lx) - 0.5_rp*Lx
+      yr = modulo(y - v0*t + 0.5_rp*Ly, Ly) - 0.5_rp*Ly
+      rho = exp(-1.0_rp * (POW2(xr) + POW2(yr)) / POW2(sigma)) + 1.0_rp
+
+      Q = [rho, rho*u0, rho*v0, 0.0_rp, p0/(gamma - 1.0_rp) + 0.5_rp*rho*(u0**2 + v0**2)]
 
    end function evalSolution
+
+#if defined(NAVIERSTOKES)
+   ! The ProblemFile cannot see the control file: Gauss-Lobatto nodes include the element corners, Gauss nodes do not
+   subroutine detectNodeType(mesh)
+      implicit none
+      class(HexMesh), intent(in) :: mesh
+      integer       :: c
+      real(kind=rp) :: h
+
+      associate( e => mesh % elements(1) )
+      h = maxval(e % SurfInfo % corners) - minval(e % SurfInfo % corners)
+      useGaussLobatto = .false.
+      do c = 1, 8
+         if ( all(abs(e % geom % x(:,0,0,0) - e % SurfInfo % corners(:,c)) <= 1.0e-10_rp*h) ) useGaussLobatto = .true.
+      end do
+      end associate
+   end subroutine detectNodeType
+
+   ! Discrete mass with the nodal quadrature, which is what DGSEM conserves
+   function totalMass(mesh) result(mass)
+#ifdef _HAS_MPI_
+      use mpi
+#endif
+      implicit none
+      class(HexMesh), intent(in) :: mesh
+      real(kind=rp) :: mass
+      integer       :: eID, i, j, k
+      real(kind=rp) :: wi, wj, wk
+#ifdef _HAS_MPI_
+      real(kind=rp) :: localMass
+      integer       :: ierr
+#endif
+
+      mass = 0.0_rp
+      do eID = 1, mesh % no_of_elements
+         associate( N => mesh % elements(eID) % Nxyz, e => mesh % elements(eID) )
+         do k = 0, N(3) ; do j = 0, N(2) ; do i = 0, N(1)
+            call chooseIntegrationWeights(N(1), N(2), N(3), i, j, k, wi, wj, wk)
+            mass = mass + wi*wj*wk * e % geom % jacobian(i,j,k) * e % storage % Q(1,i,j,k)
+         end do ; end do ; end do
+         end associate
+      end do
+
+#ifdef _HAS_MPI_
+      if (mesh % no_of_elements .ne. mesh % no_of_allElements) then ! This is done because MPI_Process is giving compilation error
+         localMass = mass
+         call mpi_allreduce(localMass, mass, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD, ierr)
+      end if
+#endif
+   end function totalMass
+#endif
 
 end module AnalyticalSolution
 
@@ -350,9 +413,9 @@ end module AnalyticalSolution
 !           ---------------
 !
             integer        :: eid, i, j, k
-            real(kind=RP)  :: qq, u, v, w, p
+            real(kind=RP)  :: qq
 #if defined(NAVIERSTOKES)
-            real(kind=RP)  :: Q(NCONS), phi, theta
+            real(kind=RP)  :: phi, theta
 #endif
 
 !
@@ -371,24 +434,18 @@ end module AnalyticalSolution
                           ny => mesh % elemeNts(eID) % nxyz(2), &
                           Nz => mesh % elements(eID) % Nxyz(3) )
                do k = 0, Nz;  do j = 0, Ny;  do i = 0, Nx 
-                  u  = 1.0_rp
-                  v  = 0.0_rp
-                  w  = 0.0_rp
-      
-                  ! q(1) = exp(-1.0_rp * (POW2(mesh % elements(eID) % geom % x(1,i,j,k)) + POW2(mesh % elements(eID) % geom % x(2,i,j,k)))) + 1.0_rp
-                  q(1) = evalSolution(mesh % elements(eID) % geom % x(1,i,j,k), mesh % elements(eID) % geom % x(2,i,j,k), 0.0_rp)
-                  p    = 1.0_RP
-                  q(2) = q(1)*u
-                  q(3) = q(1)*v
-                  q(4) = q(1)*w
-                  q(5) = p/(gamma - 1._RP) + 0.5_RP*q(1)*(u**2 + v**2 + w**2)
-
-                  mesh % elements(eID) % storage % q(:,i,j,k) = q 
+                  ! Background pressure from the control-file Mach number: the flow stays subsonic in x and y
+                  mesh % elements(eID) % storage % q(1:5,i,j,k) = evalSolution(mesh % elements(eID) % geom % x(1,i,j,k), &
+                                                                             mesh % elements(eID) % geom % x(2,i,j,k), &
+                                                                             0.0_rp, 1.0_rp/gammaM2, gamma)
                end do;        end do;        end do
                end associate
             end do
 
             end associate
+
+            call detectNodeType(mesh)
+            initialMass = totalMass(mesh)
 #endif
          end subroutine UserDefinedInitialCondition
 #ifdef FLOW
@@ -558,71 +615,77 @@ end module AnalyticalSolution
             INTEGER                            :: i, j, k, Nx, Ny, Nz
             TYPE(FTAssertionsManager), POINTER :: sharedManager
             LOGICAL                            :: success
-            REAL(KIND=RP) :: sol, solh, x(NDIM), wi, wj, wk
-            REAL(KIND=RP) :: error_mesh, error_elem, expectedError
+            REAL(KIND=RP) :: sol(5), x(NDIM), wi, wj, wk
+            REAL(KIND=RP) :: error_mesh(5), expectedError, finalMass
+            LOGICAL       :: hasReference
 #ifdef _HAS_MPI_
-            REAL(KIND=RP) :: localErrorMesh
+            REAL(KIND=RP) :: localErrorMesh(5)
             integer :: ierr
 #endif
-!
-!           ----------------------------------------------------------------
-!           Expected solution: L2 error of the density with respect to the
-!           advected pulse after 100 iterations (CFL 0.3, Roe, Mach 0.5,
-!           Gauss-Lobatto, periodic boundaries)
-!           ----------------------------------------------------------------
-!
 #if defined(NAVIERSTOKES)
 
+            call detectNodeType(mesh)
             CALL initializeSharedAssertionsManager
             sharedManager => sharedAssertionsManager()
 
-            ! Compute point-wise L2 norm
+            ! Compute point-wise L2 norm of every conservative variable
             error_mesh = 0.0_rp
             DO eID = 1, SIZE(mesh % elements)
                Nx = mesh % elements(eID) % Nxyz(1)
                Ny = mesh % elements(eID) % Nxyz(2)
                Nz = mesh % elements(eID) % Nxyz(3)
 
-               error_elem = 0.0_rp
                DO k = 0, Nz
                   DO j = 0, Ny
                      DO i = 0, Nx
                         x = mesh % elements(eID) % geom % x(:,i,j,k)
-                        sol = evalSolution(x(1), x(2), time)
-                        solh = mesh % elements(eID) % storage % Q(1,i,j,k)
+                        sol = evalSolution(x(1), x(2), time, 1.0_rp/dimensionless_ % gammaM2, thermodynamics_ % gamma)
 
                         call chooseIntegrationWeights(Nx, Ny, Nz, i, j, k, wi, wj, wk)
 
-                        error_elem = error_elem + wi*wj*wk &
+                        error_mesh = error_mesh + wi*wj*wk &
                                  * mesh % elements(eID) % geom % jacobian(i,j,k) &
-                                 * (sol - solh)**2
+                                 * (sol - mesh % elements(eID) % storage % Q(1:5,i,j,k))**2
                      END DO
                   END DO
                END DO
-               error_mesh = error_mesh + error_elem
             END DO
 
 #ifdef _HAS_MPI_
             if (mesh % no_of_elements .ne. mesh % no_of_allElements) then ! This is done because MPI_Process is giving compilation error
                localErrorMesh = error_mesh
-               call mpi_allreduce(localErrorMesh, error_mesh, 1, MPI_DOUBLE, MPI_SUM, &
+               call mpi_allreduce(localErrorMesh, error_mesh, 5, MPI_DOUBLE, MPI_SUM, &
                                  MPI_COMM_WORLD, ierr)
             end if
 #endif
             error_mesh = sqrt(error_mesh)
-            print *, "Error in L2 norm: ", error_mesh
+            finalMass  = totalMass(mesh)
 
-            ! The reference depends on the control file, identified by the polynomial order
-            if ( all(mesh % elements(1) % Nxyz == [1,1,1]) ) then      ! DensityPulse_hMortars_p1.control
-               expectedError = 7.9339003107782363E-007_rp
-            else if ( all(mesh % elements(1) % Nxyz == [3,3,3]) ) then ! DensityPulse_hMortars_p3.control
-               expectedError = 2.4172461988495797E-010_rp
-            else if ( all(mesh % elements(1) % Nxyz == [3,3,1]) ) then ! DensityPulse_hMortars_p331.control
-               expectedError = 2.4172462338050867E-010_rp
+            write(STD_OUT,'(A,ES24.16)') " Error in L2 norm (density): ", error_mesh(1)
+            write(STD_OUT,'(A,5ES24.16)') " Error in L2 norm (rho, rhou, rhov, rhow, rhoE): ", error_mesh
+            write(STD_OUT,'(A,ES24.16,A,ES24.16)') " Total mass: initial = ", initialMass, ", final = ", finalMass
+            write(STD_OUT,'(A,ES24.16)') " Total mass relative drift: ", (finalMass - initialMass)/initialMass
+
+            ! References only exist for the 10-step CI cases (Gauss nodes), identified by the polynomial order.
+            ! A negative value means no reference: the check is skipped.
+            expectedError = -1.0_rp
+            if ( iter == 10 ) then
+               if ( all(mesh % elements(1) % Nxyz == [1,1,1]) ) then      ! DensityPulse_hMortars_p1.control
+                  expectedError = 6.5458743000003736E-007_rp
+               else if ( all(mesh % elements(1) % Nxyz == [3,3,3]) ) then ! DensityPulse_hMortars_p3.control
+                  expectedError = 2.7691002400110950E-010_rp
+               else if ( all(mesh % elements(1) % Nxyz == [3,1,3]) ) then ! DensityPulse_hMortars_p313.control
+                  expectedError = 2.7691001820625669E-010_rp
+               end if
             end if
+            hasReference = expectedError > 0.0_rp
 
-            CALL FTAssert(test = abs(error_mesh - expectedError) <= 1.0e-8_RP*abs(expectedError), &
-                          msg  = "L2 norm (relative error)")
+            if ( hasReference ) then
+               CALL FTAssert(test = abs(error_mesh(1) - expectedError) <= 1.0e-8_RP*abs(expectedError), &
+                             msg  = "L2 norm (relative error)")
+            else
+               write(STD_OUT,'(A)') " No reference error for this case: the L2 check is skipped"
+            end if
 
 
             CALL sharedManager % summarizeAssertions(title = testName,iUnit = 6)

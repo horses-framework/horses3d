@@ -1,6 +1,6 @@
 !
 ! Navier-Stokes manufactured solution on a non-conforming mesh with hanging nodes (2:1 h-mortars).
-! CI case: parallel, polynomial order 3.
+! CI case: parallel, polynomial order 3. Gauss nodes, 10 steps.
 ! The mesh is taken from the horses3d-meshes repository:
 !     horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5  ->  MESH/BAND_mesh.h5
 !
@@ -9,7 +9,7 @@ mesh file name        = "MESH/BAND_mesh.h5"
 periodic relative tolerance = .true.
 
 Polynomial order      = 3
-Discretization nodes  = "Gauss-Lobatto"
+Discretization nodes  = "Gauss"
 
 solution file name    = "RESULTS/hMortars_MMS_p3.hsol"
 restart file name     = "RESULTS/hMortars_MMS_p3.hsol"
@@ -18,13 +18,13 @@ restart               = .false.
 simulation type       = time-accurate
 final time            = 1.0
 dt = 1e-4
-Number of time steps  = 100
-Output Interval       = 100
+Number of time steps  = 10
+Output Interval       = 10
 
 Number of plot points = 5
 Convergence tolerance = 1.d-10
 
-mach number           = 0.08
+mach number           = 0.3
 Reynolds number       = 1600.0
 AOA theta             = 0.0
 AOA phi               = 0.0

@@ -1,2 +1,4 @@
 # Mesh downloaded from horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5
 MESH/BAND_mesh.h5
+# Generated with horses3d-meshes/cartesian-box/generate_cartesian_box_mesh.py 41 40 1
+MESH/cartesian_box_41_40_1.msh
