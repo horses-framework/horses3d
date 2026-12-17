@@ -9,7 +9,7 @@ mesh file name        = "MESH/BAND_mesh.h5"
 periodic relative tolerance = .true.
 
 Polynomial order      = 3
-Discretization nodes  = "Gauss-Lobatto"
+Discretization nodes  = "Gauss"
 
 solution file name    = "RESULTS/DensityPulse_hMortars_p3.hsol"
 restart file name     = "RESULTS/DensityPulse_hMortars_p3.hsol"
