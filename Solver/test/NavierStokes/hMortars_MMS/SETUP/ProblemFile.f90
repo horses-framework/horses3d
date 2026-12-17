@@ -4,9 +4,9 @@
 !      Manufactured solution for the compressible Navier-Stokes equations on a
 !      non-conforming mesh with hanging nodes (2:1 h-mortars).
 !
-!      Density and velocity are those of the manufactured solution of
-!      test/NavierStokes/LambVector, with x+y+z replaced by kx*x+ky*y+kz*z so that
-!      they are periodic in the current mesh. The energy is set so that the
+!      Travelling wave in phi = kx*x + ky*y + kz*z - t, periodic in the current mesh:
+!         rho = 3 + sin(phi),  u = cos(phi),  v = sin(phi),  w = cos(phi).
+!      It stays bounded (2 <= rho <= 4) for any time. The energy is set so that the
 !      temperature is uniform (T = 1): Sutherland's law then gives the constant
 !      viscosity 1/Re that the source term assumes.
 !      The source term is generated with NavierStokes_MMS_hMortars.ipynb.
@@ -16,10 +16,11 @@
 #include "Includes.h"
 module MMS
    use SMConstants
+   use HexMeshClass
    implicit none
 
    ! Size of the periodic domain (horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5)
-   ! No variation in z: the domain is only 1 unit thick (the p331 case uses order 1 in z)
+   ! No variation in z: the domain is only 1 unit thick (the p313 case uses order 1 in z)
    real(kind=RP), parameter :: Lx = 6.0_RP, Ly = 6.0_RP
    real(kind=RP), parameter :: kx = 2.0_RP*PI/Lx, ky = 2.0_RP*PI/Ly, kz = 0.0_RP
 
@@ -172,13 +173,13 @@ module MMS
          real(kind=RP), intent(in)  :: x, y, z, t, gamma, Mach
          real(kind=RP), intent(out) :: res(5)
 
-         real(kind=RP) :: s, rho_ms, u_ms, v_ms, w_ms, e_ms
+         real(kind=RP) :: phi, rho_ms, u_ms, v_ms, w_ms, e_ms
 
-         s = kx*x + ky*y + kz*z
-         rho_ms = 3.0_RP + sin(s)*exp(t)
-         u_ms = cos(s)*exp(-t)
-         v_ms = sin(s)*exp(-t)
-         w_ms = cos(s)*exp(-t)
+         phi = kx*x + ky*y + kz*z - t
+         rho_ms = 3.0_RP + sin(phi)
+         u_ms = cos(phi)
+         v_ms = sin(phi)
+         w_ms = cos(phi)
          ! p = rho/(gamma*Mach**2), i.e. T = 1
          e_ms = 1.0_RP / (gamma*(gamma - 1.0_RP)*Mach**2) + (u_ms**2+v_ms**2+w_ms**2) / 2.0_RP
 
@@ -188,6 +189,22 @@ module MMS
          res(4) = rho_ms * w_ms
          res(5) = rho_ms * e_ms
       end subroutine evalManufacturedSolution
+
+      ! The ProblemFile cannot see the control file: Gauss-Lobatto nodes include the element corners, Gauss nodes do not
+      subroutine detectNodeType(mesh)
+         implicit none
+         class(HexMesh), intent(in) :: mesh
+         integer       :: c
+         real(kind=RP) :: h
+
+         associate( e => mesh % elements(1) )
+         h = maxval(e % SurfInfo % corners) - minval(e % SurfInfo % corners)
+         useGaussLobatto = .false.
+         do c = 1, 8
+            if ( all(abs(e % geom % x(:,0,0,0) - e % SurfInfo % corners(:,c)) <= 1.0e-10_RP*h) ) useGaussLobatto = .true.
+         end do
+         end associate
+      end subroutine detectNodeType
 
       subroutine chooseIntegrationWeights(Nx, Ny, Nz, i, j, k, wi, wj, wk)
          implicit none
@@ -534,40 +551,39 @@ end module MMS
 !           Local variables
 !           ---------------
 !
-            real(kind=RP) :: sn, cs, et, mu, gamma, M
+            real(kind=RP) :: sn, cs, mu, gamma, M
 
 #if defined(NAVIERSTOKES)
-            sn = sin(kx*x(1) + ky*x(2) + kz*x(3))
-            cs = cos(kx*x(1) + ky*x(2) + kz*x(3))
-            et = exp(time)
+            sn = sin(kx*x(1) + ky*x(2) + kz*x(3) - time)
+            cs = cos(kx*x(1) + ky*x(2) + kz*x(3) - time)
             ! Dimensionless viscosity (1/Re). No heat flux: the temperature is uniform
             mu    = dimensionless_ % mu
             gamma = thermodynamics_ % gamma
             M     = dimensionless_ % Mach
 
-            S(IRHO) = (cs**2*et*kx + cs**2*et*kz + 2.0_RP*cs*et*ky*sn + 3.0_RP*cs*ky + et**2*sn - et*kx*sn**2 - &
-                et*kz*sn**2 - 3.0_RP*kx*sn - 3.0_RP*kz*sn)/et
-            S(IRHOU) = mu*(4.0_RP*cs*kx**2 + cs*kx*kz + 3.0_RP*cs*ky**2 + 3.0_RP*cs*kz**2 + &
-                kx*ky*sn)/(3.0_RP*et) + (cs**3*et*kx + cs**3*et*kz + 2.0_RP*cs**2*et*ky*sn + 3.0_RP*cs**2*ky - &
-                2.0_RP*cs*et*kx*sn**2 - 2.0_RP*cs*et*kz*sn**2 - 3.0_RP*cs*et - 6.0_RP*cs*kx*sn - 6.0_RP*cs*kz*sn &
-                - et*ky*sn**3 - 3.0_RP*ky*sn**2)/et**2 + cs*et*kx/(M**2*gamma)
-            S(IRHOV) = mu*(cs*kx*ky + cs*ky*kz + 3.0_RP*kx**2*sn + 4.0_RP*ky**2*sn + &
-                3.0_RP*kz**2*sn)/(3.0_RP*et) + (2.0_RP*cs**2*et*kx*sn + 2.0_RP*cs**2*et*kz*sn + 3.0_RP*cs**2*kx &
-                + 3.0_RP*cs**2*kz + 3.0_RP*cs*et*ky*sn**2 + 6.0_RP*cs*ky*sn - et*kx*sn**3 - et*kz*sn**3 - &
-                3.0_RP*et*sn - 3.0_RP*kx*sn**2 - 3.0_RP*kz*sn**2)/et**2 + cs*et*ky/(M**2*gamma)
-            S(IRHOW) = mu*(3.0_RP*cs*kx**2 + cs*kx*kz + 3.0_RP*cs*ky**2 + 4.0_RP*cs*kz**2 + &
-                ky*kz*sn)/(3.0_RP*et) + (cs**3*et*kx + cs**3*et*kz + 2.0_RP*cs**2*et*ky*sn + 3.0_RP*cs**2*ky - &
-                2.0_RP*cs*et*kx*sn**2 - 2.0_RP*cs*et*kz*sn**2 - 3.0_RP*cs*et - 6.0_RP*cs*kx*sn - 6.0_RP*cs*kz*sn &
-                - et*ky*sn**3 - 3.0_RP*ky*sn**2)/et**2 + cs*et*kz/(M**2*gamma)
-            S(IRHOE) = 2.0_RP*mu*(2.0_RP*cs**2*kx**2 + cs**2*kx*kz + cs**2*ky**2 + 2.0_RP*cs**2*kz**2 + &
+            S(IRHO) = cs**2*kx + cs**2*kz + 2.0_RP*cs*ky*sn + 3.0_RP*cs*ky - cs - kx*sn**2 - 3.0_RP*kx*sn - &
+                kz*sn**2 - 3.0_RP*kz*sn
+            S(IRHOU) = cs**3*kx + cs**3*kz + 2.0_RP*cs**2*ky*sn + 3.0_RP*cs**2*ky - cs**2 - 2.0_RP*cs*kx*sn**2 - &
+                6.0_RP*cs*kx*sn - 2.0_RP*cs*kz*sn**2 - 6.0_RP*cs*kz*sn - ky*sn**3 - 3.0_RP*ky*sn**2 + &
+                mu*(4.0_RP*cs*kx**2 + cs*kx*kz + 3.0_RP*cs*ky**2 + 3.0_RP*cs*kz**2 + kx*ky*sn)/3.0_RP + sn**2 + &
+                3.0_RP*sn + cs*kx/(M**2*gamma)
+            S(IRHOV) = 2.0_RP*cs**2*kx*sn + 3.0_RP*cs**2*kx + 2.0_RP*cs**2*kz*sn + 3.0_RP*cs**2*kz + &
+                3.0_RP*cs*ky*sn**2 + 6.0_RP*cs*ky*sn - 2.0_RP*cs*sn - 3.0_RP*cs - kx*sn**3 - 3.0_RP*kx*sn**2 - &
+                kz*sn**3 - 3.0_RP*kz*sn**2 + mu*(cs*kx*ky + cs*ky*kz + 3.0_RP*kx**2*sn + 4.0_RP*ky**2*sn + &
+                3.0_RP*kz**2*sn)/3.0_RP + cs*ky/(M**2*gamma)
+            S(IRHOW) = cs**3*kx + cs**3*kz + 2.0_RP*cs**2*ky*sn + 3.0_RP*cs**2*ky - cs**2 - 2.0_RP*cs*kx*sn**2 - &
+                6.0_RP*cs*kx*sn - 2.0_RP*cs*kz*sn**2 - 6.0_RP*cs*kz*sn - ky*sn**3 - 3.0_RP*ky*sn**2 + &
+                mu*(3.0_RP*cs*kx**2 + cs*kx*kz + 3.0_RP*cs*ky**2 + 4.0_RP*cs*kz**2 + ky*kz*sn)/3.0_RP + sn**2 + &
+                3.0_RP*sn + cs*kz/(M**2*gamma)
+            S(IRHOE) = cs**4*kx + cs**4*kz + 2.0_RP*cs**3*ky*sn + 3.0_RP*cs**3*ky - cs**3 - &
+                3.0_RP*cs**2*kx*sn**2/2.0_RP - 6.0_RP*cs**2*kx*sn - 3.0_RP*cs**2*kz*sn**2/2.0_RP - &
+                6.0_RP*cs**2*kz*sn - 3.0_RP*cs*ky*sn**2/2.0_RP + cs*sn**2/2.0_RP + 3.0_RP*cs*sn - &
+                kx*sn**4/2.0_RP - 3.0_RP*kx*sn**3/2.0_RP - kz*sn**4/2.0_RP - 3.0_RP*kz*sn**3/2.0_RP + &
+                2.0_RP*mu*(2.0_RP*cs**2*kx**2 + cs**2*kx*kz + cs**2*ky**2 + 2.0_RP*cs**2*kz**2 + &
                 2.0_RP*cs*kx*ky*sn + 2.0_RP*cs*ky*kz*sn - 2.0_RP*kx**2*sn**2 - kx*kz*sn**2 - ky**2*sn**2 - &
-                2.0_RP*kz**2*sn**2)/(3.0_RP*et**2) + (2.0_RP*cs**4*et*kx + 2.0_RP*cs**4*et*kz + &
-                4.0_RP*cs**3*et*ky*sn + 6.0_RP*cs**3*ky - 2.0_RP*cs**2*et**2*sn - 3.0_RP*cs**2*et*kx*sn**2 - &
-                3.0_RP*cs**2*et*kz*sn**2 - 12.0_RP*cs**2*et - 12.0_RP*cs**2*kx*sn - 12.0_RP*cs**2*kz*sn - &
-                3.0_RP*cs*ky*sn**2 - et**2*sn**3 - et*kx*sn**4 - et*kz*sn**4 - 6.0_RP*et*sn**2 - 3.0_RP*kx*sn**3 &
-                - 3.0_RP*kz*sn**3)/(2.0_RP*et**3) + (cs**2*et*gamma*kx + cs**2*et*gamma*kz + &
-                2.0_RP*cs*et*gamma*ky*sn + 3.0_RP*cs*gamma*ky + et**2*sn - et*gamma*kx*sn**2 - et*gamma*kz*sn**2 &
-                - 3.0_RP*gamma*kx*sn - 3.0_RP*gamma*kz*sn)/(M**2*et*gamma*(gamma - 1.0_RP))
+                2.0_RP*kz**2*sn**2)/3.0_RP + (cs**2*gamma*kx + cs**2*gamma*kz + 2.0_RP*cs*gamma*ky*sn + &
+                3.0_RP*cs*gamma*ky - cs - gamma*kx*sn**2 - 3.0_RP*gamma*kx*sn - gamma*kz*sn**2 - &
+                3.0_RP*gamma*kz*sn)/(M**2*gamma*(gamma - 1.0_RP))
 #endif
          end subroutine UserDefinedSourceTermNS
 #endif
@@ -627,17 +643,20 @@ end module MMS
             CHARACTER(LEN=29)                  :: testName = "NS MMS h-mortars"
             INTEGER                            :: eID, i, j, k
             TYPE(FTAssertionsManager), POINTER :: sharedManager
-            REAL(KIND=RP)                      :: u(NCONS), x(NDIM), wi, wj, wk
-            REAL(KIND=RP)                      :: error_mesh, expectedError
+            CHARACTER(LEN=5), PARAMETER        :: varName(5) = ["rho  ", "rhou ", "rhov ", "rhow ", "rhoE "]
+            INTEGER                            :: m
+            REAL(KIND=RP)                      :: u(5), x(NDIM), wi, wj, wk
+            REAL(KIND=RP)                      :: error_mesh(5), expectedError(5)
 #ifdef _HAS_MPI_
-            REAL(KIND=RP)                      :: localErrorMesh
+            REAL(KIND=RP)                      :: localErrorMesh(5)
             integer                            :: ierr
 #endif
 
             CALL initializeSharedAssertionsManager
             sharedManager => sharedAssertionsManager()
 
-            ! L2 norm of the error in the conservative variables
+            ! L2 norm of the error in each conservative variable
+            call detectNodeType(mesh)
             error_mesh = 0.0_RP
             DO eID = 1, mesh % no_of_elements
                associate( e => mesh % elements(eID) )
@@ -645,8 +664,7 @@ end module MMS
                   x = e % geom % x(:,i,j,k)
                   call evalManufacturedSolution(x(1), x(2), x(3), time, thermodynamics_ % gamma, dimensionless_ % Mach, u)
                   call chooseIntegrationWeights(e % Nxyz(1), e % Nxyz(2), e % Nxyz(3), i, j, k, wi, wj, wk)
-                  error_mesh = error_mesh + wi*wj*wk * e % geom % jacobian(i,j,k) &
-                                          * sum((u - e % storage % Q(:,i,j,k))**2)
+                  error_mesh = error_mesh + wi*wj*wk * e % geom % jacobian(i,j,k) * (u - e % storage % Q(1:5,i,j,k))**2
                END DO ; END DO ; END DO
                end associate
             END DO
@@ -654,25 +672,41 @@ end module MMS
 #ifdef _HAS_MPI_
             if (mesh % no_of_elements .ne. mesh % no_of_allElements) then ! This is done because MPI_Process is giving compilation error
                localErrorMesh = error_mesh
-               call mpi_allreduce(localErrorMesh, error_mesh, 1, MPI_DOUBLE, MPI_SUM, &
+               call mpi_allreduce(localErrorMesh, error_mesh, 5, MPI_DOUBLE, MPI_SUM, &
                                  MPI_COMM_WORLD, ierr)
             end if
 #endif
             error_mesh = sqrt(error_mesh)
-            print *, "Error in L2 norm: ", error_mesh
+            write(STD_OUT,'(A,5ES24.16)') " Error in L2 norm (rho, rhou, rhov, rhow, rhoE): ", error_mesh
 
-            ! The reference depends on the control file, identified by the polynomial order
-            if ( all(mesh % elements(1) % Nxyz == [1,1,1]) ) then      ! hMortars_MMS_p1.control
-               expectedError = 4.1212748311841416_rp
-            else if ( all(mesh % elements(1) % Nxyz == [3,3,3]) ) then ! hMortars_MMS_p3.control
-               expectedError = 1.6671749164137494E-003_rp 
-            else if ( all(mesh % elements(1) % Nxyz == [3,3,1]) ) then ! hMortars_MMS_p331.control
-               expectedError = 1.5091340487552098_rp 
+            ! References only exist for the 10-step CI cases (Gauss nodes), identified by the polynomial order.
+            ! A negative value means no reference: the check is skipped.
+            ! Values from srun_ci_references.sh (gcc 11.2, OpenMPI 4.1.6, Mach 0.3).
+            expectedError = -1.0_RP
+            if ( iter == 10 ) then
+               if ( all(mesh % elements(1) % Nxyz == [1,1,1]) ) then      ! hMortars_MMS_p1.control
+                  expectedError = [5.9537706353415723E-004_RP, 1.2472418698924914E-003_RP, &
+                                    1.1697273638197675E-003_RP, 8.0114760355588083E-004_RP, &
+                                    1.6640150009274192E-002_RP]
+               else if ( all(mesh % elements(1) % Nxyz == [3,3,3]) ) then ! hMortars_MMS_p3.control
+                  expectedError = [3.5635774910569831E-007_RP, 5.1608801639422953E-007_RP, &
+                                    4.6486383905111383E-007_RP, 4.6113611834769613E-007_RP, &
+                                    9.9673538342462228E-006_RP]
+               else if ( all(mesh % elements(1) % Nxyz == [3,1,3]) ) then ! hMortars_MMS_p313.control
+                  expectedError = [3.5635774910704584E-007_RP, 5.1608801644899741E-007_RP, &
+                                    4.6486383907891186E-007_RP, 4.6113611833477200E-007_RP, &
+                                    9.9673538345949344E-006_RP]
+               end if
             end if
 
-            ! Relative check: FTAssertEqual falls back to an absolute tolerance when expectedValue <= tol
-            CALL FTAssert(test = abs(error_mesh - expectedError) <= 1.0e-8_RP*abs(expectedError), &
-                          msg  = "L2 norm (relative error)")
+            if ( all(expectedError > 0.0_RP) ) then
+               do m = 1, 5
+                  CALL FTAssert(test = abs(error_mesh(m) - expectedError(m)) <= 1.0e-8_RP*abs(expectedError(m)), &
+                                msg  = "L2 norm of " // trim(varName(m)) // " (relative error)")
+               end do
+            else
+               write(STD_OUT,'(A)') " No reference error for this case: the L2 check is skipped"
+            end if
 
             CALL sharedManager % summarizeAssertions(title = testName,iUnit = 6)
 
