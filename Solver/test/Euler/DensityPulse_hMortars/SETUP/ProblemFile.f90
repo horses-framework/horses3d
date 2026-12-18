@@ -681,7 +681,7 @@ end module AnalyticalSolution
             hasReference = expectedError > 0.0_rp
 
             if ( hasReference ) then
-               CALL FTAssert(test = abs(error_mesh(1) - expectedError) <= 1.0e-8_RP*abs(expectedError), &
+               CALL FTAssert(test = abs(error_mesh(1) - expectedError) <= 1.0e-6_RP*abs(expectedError), &
                              msg  = "L2 norm (relative error)")
             else
                write(STD_OUT,'(A)') " No reference error for this case: the L2 check is skipped"

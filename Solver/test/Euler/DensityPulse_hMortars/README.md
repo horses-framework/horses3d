@@ -222,7 +222,12 @@ smallest spatial error, so the lower orders are even less affected.
 
 Three short regression cases with Gauss nodes: 10 steps of $\Delta t = 10^{-6}$ from the initial condition. The
 reference is the density L2 error, selected in `UserDefinedFinalize` when `iter == 10` by the polynomial order,
-and checked with a relative tolerance of $10^{-8}$. Any other run has no reference and skips the check.
+and checked with a relative tolerance of $10^{-6}$. Any other run has no reference and skips the check.
+
+The tolerance is looser than the $10^{-8}$ of the Navier-Stokes test because these errors are tiny: at $N = 3$,
+$e_\rho \approx 2.8\cdot 10^{-10}$ after $t = 10^{-5}$. Round-off in the solution then moves them by about $10^{-8}$
+relative from one compiler to another: GitHub's gfortran RELEASE build gave $N = 3$ at $1.16\cdot 10^{-8}$ from the
+cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases differ by $2.1\cdot 10^{-8}$.
 
 | control file | order | CI step | workflow | reference $e_\rho$ |
 |---|---|---|---|---|
