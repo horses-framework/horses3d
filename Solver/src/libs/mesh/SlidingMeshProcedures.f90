@@ -278,13 +278,7 @@ subroutine AdvanceSlidingMesh(mesh, numBFacePoints, nodes, useMPI, angle, rotate
          end do
          call mesh % ConstructGeometry()
       else
-         do l = 1, size(SM % slidingElems)
-            call mesh % elements(SM % slidingElems(l)) % geom % destruct
-         end do
-         do l = 1, size(SM % slidingFaces)
-            call mesh % faces(SM % slidingFaces(l)) % geom % destruct
-         end do
-         call mesh % ConstructGeometry(facesList = SM % slidingFaces, elementList = SM % slidingElems)
+         call SlidingRotateGeometry(mesh, dTheta)
       end if
       
       ! Mortar geometry cleanup 
@@ -408,6 +402,107 @@ subroutine AdvanceSlidingMesh(mesh, numBFacePoints, nodes, useMPI, angle, rotate
    end associate
 
 end subroutine AdvanceSlidingMesh
+!
+!////////////////////////////////////////////////////////////////////////////////
+!
+! ---------------------------------------------------------------------------
+!  SlidingRotateGeometry
+!
+!  Turns the stored geometry of the rotating elements and of their faces by
+!  dTheta, in place of rebuilding it from SurfInfo. The motion is rigid, so
+!  Jacobians, surfaces and h do not change and every vector (metric terms,
+!  normals, tangents) turns with the points. A curved-element rebuild costs
+!  several times the residual evaluation, this costs next to nothing.
+!  Local: every rank skips the collectives inside ConstructGeometry alike.
+! ---------------------------------------------------------------------------
+subroutine SlidingRotateGeometry(mesh, dTheta)
+   implicit none
+   class(HexMesh), intent(inout) :: mesh
+   real(kind=RP),  intent(in)    :: dTheta
+
+   integer       :: l, j, i1, i2
+   real(kind=RP) :: c, s, origin(2)
+
+   c = cos(dTheta)
+   s = sin(dTheta)
+   origin = 0.0_RP
+   i1 = mesh % SlidingMesh % iR1
+   i2 = mesh % SlidingMesh % iR2
+
+   associate(SM => mesh % SlidingMesh)
+
+!$omp parallel do schedule(runtime) private(j)
+   do l = 1, size(SM % slidingElems)
+      associate(g => mesh % elements(SM % slidingElems(l)) % geom, &
+                map => mesh % elements(SM % slidingElems(l)) % hexMap)
+
+         call RotateList(size(g % x)/3, g % x, SM % center)
+         call RotateList(size(g % jGradXi)/3, g % jGradXi, origin)
+         call RotateList(size(g % jGradEta)/3, g % jGradEta, origin)
+         call RotateList(size(g % jGradZeta)/3, g % jGradZeta, origin)
+         if (allocated(g % ncXi)) then
+            call RotateList(size(g % ncXi)/3, g % ncXi, origin)
+            call RotateList(size(g % ncEta)/3, g % ncEta, origin)
+            call RotateList(size(g % ncZeta)/3, g % ncZeta, origin)
+            call RotateList(size(g % t1cXi)/3, g % t1cXi, origin)
+            call RotateList(size(g % t1cEta)/3, g % t1cEta, origin)
+            call RotateList(size(g % t1cZeta)/3, g % t1cZeta, origin)
+            call RotateList(size(g % t2cXi)/3, g % t2cXi, origin)
+            call RotateList(size(g % t2cEta)/3, g % t2cEta, origin)
+            call RotateList(size(g % t2cZeta)/3, g % t2cZeta, origin)
+         end if
+         if (allocated(g % normal)) call RotateList(size(g % normal)/3, g % normal, origin)
+
+!        The faces of the sliding mortars are built from the element maps
+         call RotateList(size(map % corners)/3, map % corners, SM % center)
+         if (allocated(map % faces)) then
+            do j = 1, size(map % faces)
+               if (allocated(map % faces(j) % points)) call RotateList(size(map % faces(j) % points)/3, map % faces(j) % points, SM % center)
+            end do
+         end if
+
+      end associate
+   end do
+!$omp end parallel do
+
+!$omp parallel do schedule(runtime)
+   do l = 1, size(SM % slidingFaces)
+!     The nonconforming branch of ConstructGeometry never builds a sliding mortar face
+      if (.not. allocated(mesh % faces(SM % slidingFaces(l)) % geom % x)) cycle
+      associate(g => mesh % faces(SM % slidingFaces(l)) % geom)
+         call RotateList(size(g % x)/3, g % x, SM % center)
+         call RotateList(size(g % GradXi)/3, g % GradXi, origin)
+         call RotateList(size(g % GradEta)/3, g % GradEta, origin)
+         call RotateList(size(g % GradZeta)/3, g % GradZeta, origin)
+         call RotateList(size(g % normal)/3, g % normal, origin)
+         call RotateList(size(g % t1)/3, g % t1, origin)
+         call RotateList(size(g % t2)/3, g % t2, origin)
+      end associate
+   end do
+!$omp end parallel do
+
+   end associate
+
+contains
+
+!  Same formula as SlidingMesh % RotatePoint; with a zero center it turns vectors.
+!  a is any contiguous array of 3-vectors, passed by sequence association.
+   subroutine RotateList(n, a, center)
+      integer,       intent(in)    :: n
+      real(kind=RP), intent(inout) :: a(3,n)
+      real(kind=RP), intent(in)    :: center(2)
+      integer       :: k
+      real(kind=RP) :: u, v
+
+      do k = 1, n
+         u = a(i1,k) - center(1)
+         v = a(i2,k) - center(2)
+         a(i1,k) = center(1) + c*u - s*v
+         a(i2,k) = center(2) + s*u + c*v
+      end do
+   end subroutine RotateList
+
+end subroutine SlidingRotateGeometry
 !
 !////////////////////////////////////////////////////////////////////////////////
 !
