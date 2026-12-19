@@ -65,8 +65,7 @@
 
       type Face
       integer, allocatable            :: Mortar(:)                !fID of the slave mortar
-      integer                         :: MortarType               !0 = h-conforming or p-mortar, 1 = big hp-master mortar, 2 = small hp-slave, 3 = sliding h-mortar (the face is connected to a mesh % mortar_faces)
-      integer                         :: slidingDir = 2
+      integer                         :: MortarType               !0 = h-conforming or p-mortar, 1 = big hp-master mortar, 2 = small hp-slave
       integer                         :: Mortarpos                !Mortar index (only for slave faces, from 1 to 2 or 4; 0 if not slave mortar face)
       logical                         :: flat
       integer                         :: ID                       ! face ID
@@ -87,10 +86,6 @@
       type(MappedGeometryFace)        :: geom
       type(FaceStorage_t)             :: storage(2)
       integer                         :: n_mpi_mortar
-      real(kind=RP)                   :: offset(2)
-      real(kind=RP)                   :: s(2)
-      real(kind=RP), allocatable      :: MIntSliding(:,:,:)   ! sliding: face -> mortar, one per side
-      real(kind=RP), allocatable      :: MoutSliding(:,:,:)   ! sliding: mortar -> face, one per side
          contains
             procedure   :: Construct                     => ConstructFace
             procedure   :: Destruct                      => DestructFace
@@ -191,8 +186,6 @@
          call self % geom % Destruct
          call self % storage % Destruct
          
-         if (allocated(self % MIntSliding)) deallocate(self % MIntSliding)
-         if (allocated(self % MoutSliding)) deallocate(self % MoutSliding)
 
          !safedeallocate(self % Mortar)
 
@@ -216,14 +209,13 @@
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE Face_LinkWithElements( self, NelLeft, NelRight, nodeType, offset, s)
+      SUBROUTINE Face_LinkWithElements( self, NelLeft, NelRight, nodeType, offset)
          IMPLICIT NONE
          class(Face)        ,     intent(INOUT) :: self        ! Current face
          integer,                 intent(in)    :: NelLeft(2)  ! Left element face polynomial order
          integer,                 intent(in)    :: NelRight(2) ! Right element face polynomial order
          integer,                 intent(in)    :: nodeType    ! Either Gauss or Gauss-Lobatto
          real(kind=RP), optional, intent(in)    :: offset(2)   ! If present, compute hp-mortar projection for 4:1
-         real(kind=RP), optional, intent(in)    :: s(2)        ! If present, compute h-mortar projection for sliding elements
 
 #if (!defined(NAVIERSTOKES)) && (!defined(INCNS))
          logical  :: computeGradients = .true.
@@ -289,7 +281,7 @@
 
 
       end if 
-      if (present(offset) .and. (.not.present(s))) then !4:1
+      if (present(offset)) then !4:1
          call TsetM(self % NfLeft(1), self % Nf(1), 2, 1) % construct(self % NfLeft(1), self % Nf(1), 0.5_RP, 0.5_RP, big2small)  
          call TsetM(self % Nf(1), self % NfLeft(1), 2, 2) % construct(self % Nf(1), self % NfLeft(1), 0.5_RP, 0.5_RP, small2big)  
 
@@ -303,10 +295,6 @@
          call TsetM(self % Nf(2), self % NfLeft(2), 1, 2) % construct(self % Nf(2), self % NfLeft(2), -0.5_RP, 0.5_RP, small2big)  
       end if 
 
-      if (present(offset) .and. present(s)) then !Sliding
-         call BuildSlidingMatrices(self, offset, s)
-      end if
-      
 !
 !     -----------------------  0- no projection
 !     Set the projection type: 1- x needs projection
@@ -448,7 +436,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_AdaptSolutionToMortarFace(self, nEqn, Nelx, Nely, Qe, side, QdotE, computeQdot, fma, sliding)
+   subroutine Face_AdaptSolutionToMortarFace(self, nEqn, Nelx, Nely, Qe, side, QdotE, computeQdot, fma)
       use MappedGeometryClass
       implicit none
       class(Face),   intent(inout)              :: self
@@ -459,30 +447,20 @@
       real(kind=RP), intent(in), optional       :: QdotE(1:nEqn, 0:Nelx, 0:Nely)
       logical,       intent(in), optional       :: computeQdot
       type(Face), intent(inout)                 :: fma
-      logical,       intent(in), optional       :: sliding
 
-      integer       :: i, j, l, m, ii, jj
+      integer       :: i, j, l, m
 
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
-      real(kind=RP) :: MIntSliding(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
 
-      real(kind=RP) :: Qe_rot(1:nEqn, 0:Nelx, 0:Nely)
       real(kind=RP) :: tmp(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
 
-      Qe_rot = 0.0_RP
-
-      if ((fma % MortarType .ne. MORTAR_SMALL4) .and. .not. present(sliding)) then
+      if (fma % MortarType .ne. MORTAR_SMALL4) then
          error stop 'MortarType SMALL4 reached in subroutine AdaptSolutionToMortarFace expecting non-SMALL4: check calling logic'
       end if
 
-      if (.not. present(sliding)) then
-         call GetMortarMInt(fma, MIntXi, MIntEta)
-      else
-         call GetSlidingMInt(fma, MIntSliding)
-      end if
+      call GetMortarMInt(fma, MIntXi, MIntEta)
 
-      if (.not. present(sliding)) then
          associate(Qf => fma % storage(1) % Q)
             Qf = 0.0_RP
 
@@ -499,25 +477,6 @@
 
          end associate
 
-      else !sliding mortars
-         if (side==1) then
-            associate(Qf => fma % storage(1) % Q)
-               Qf=0.0_RP
-               call SlidingContract( MIntSliding(:,:,1), Qe, Qf, fma % slidingDir, &
-                                    self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir) )
-            end associate
-         else
-            do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
-               call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), fma % rotation, ii, jj)
-               Qe_rot(:,i,j) = Qe(:,ii,jj)
-            end do                        ; end do
-            associate(Qf => fma % storage(2) % Q)
-               Qf=0.0_RP
-               call SlidingContract( MIntSliding(:,:,2), Qe_rot, Qf, fma % slidingDir, &
-                                    self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir) )
-            end associate
-         end if
-      end if
    end subroutine Face_AdaptSolutionToMortarFace
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -658,7 +617,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_AdaptGradientsToMortarFace(self, nEqn, Nelx, Nely, Uxe, Uye, Uze, side, fma, sliding)
+   subroutine Face_AdaptGradientsToMortarFace(self, nEqn, Nelx, Nely, Uxe, Uye, Uze, side, fma)
       use MappedGeometryClass
       implicit none
       class(Face),   intent(inout)  :: self
@@ -669,39 +628,23 @@
       real(kind=RP), intent(in)     :: Uze(nEqn, 0:Nelx, 0:Nely)
       integer,       intent(in)     :: side
       type(Face), intent(inout)      ::fma
-      logical,       intent(in), optional       :: sliding
 !
 !     ---------------
 !     Local variables
 !     ---------------
 !
-      integer       :: i, j, l, m, ii, jj 
+      integer       :: i, j, l, m 
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
-      real(kind=RP) :: MIntSliding(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
-
-      real(kind=RP)     :: Uxe_rot(nEqn, 0:Nelx, 0:Nely)
-      real(kind=RP)     :: Uye_rot(nEqn, 0:Nelx, 0:Nely)
-      real(kind=RP)     :: Uze_rot(nEqn, 0:Nelx, 0:Nely)
 
       real(kind=RP) :: tmpx(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
       real(kind=RP) :: tmpy(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
       real(kind=RP) :: tmpz(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
 
-      Uxe_rot=0.0_RP
-      Uye_rot=0.0_RP
-      Uze_rot=0.0_RP
-
-      if ((fma % MortarType .ne. MORTAR_SMALL4) .and. .not.present(sliding) ) then 
+      if (fma % MortarType .ne. MORTAR_SMALL4) then 
          error stop 'MortarType SMALL4 reached in subroutine AdaptGradientsToMortarFace expecting non-SMALL4: check calling logic'
       end if 
-      if (.not.present(sliding)) then 
-         call GetMortarMInt(fma, MIntXi, MIntEta)
-      else 
-         call GetSlidingMInt(fma, MIntSliding)
-      end if 
-   
-      if (.not.present(sliding)) then 
+      call GetMortarMInt(fma, MIntXi, MIntEta)
 
          associate(Uxf => fma % storage(1) % U_x, &
             Uyf => fma % storage(1) % U_y, &
@@ -728,38 +671,6 @@
             end do ; end do ; end do
 
          end associate
-      else  !sliding mortars
-
-         if (side==1) then 
-            associate(Uxf => fma % storage(side) % U_x, &
-               Uyf => fma % storage(side) % U_y, &
-               Uzf => fma % storage(side) % U_z   )
-               Uxf=0.0_RP
-               Uyf=0.0_RP
-               Uzf=0.0_RP
-               call SlidingContract(MIntSliding(:,:,side), Uxe, Uxf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-               call SlidingContract(MIntSliding(:,:,side), Uye, Uyf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-               call SlidingContract(MIntSliding(:,:,side), Uze, Uzf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-            end associate 
-         else 
-            do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
-               call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), fma % rotation, ii, jj)
-               Uxe_rot(:,i,j) = Uxe(:,ii,jj) 
-               Uye_rot(:,i,j) = Uye(:,ii,jj) 
-               Uze_rot(:,i,j) = Uze(:,ii,jj) 
-            end do                        ; end do
-            associate(Uxf => fma % storage(side) % U_x, &
-               Uyf => fma % storage(side) % U_y, &
-               Uzf => fma % storage(side) % U_z   )
-               Uxf=0.0_RP
-               Uyf=0.0_RP
-               Uzf=0.0_RP
-               call SlidingContract(MIntSliding(:,:,side), Uxe_rot, Uxf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-               call SlidingContract(MIntSliding(:,:,side), Uye_rot, Uyf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-               call SlidingContract(MIntSliding(:,:,side), Uze_rot, Uzf, fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-            end associate 
-         end if 
-      end if 
    end subroutine Face_AdaptGradientsToMortarFace
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -855,7 +766,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_AdaptAviscFluxToMortarFace(self, nEqn, Nelx, Nely, AVn_e, side, fma, sliding)
+   subroutine Face_AdaptAviscFluxToMortarFace(self, nEqn, Nelx, Nely, AVn_e, side, fma)
       use MappedGeometryClass
       implicit none
       class(Face),   intent(inout)  :: self
@@ -864,33 +775,22 @@
       real(kind=RP), intent(in)     :: AVn_e(1:nEqn, 0:Nelx, 0:Nely)
       integer,       intent(in)     :: side
       type(Face), intent(inout)     :: fma
-      logical,       intent(in), optional :: sliding
 !
 !     ---------------
 !     Local variables
 !     ---------------
 !
-      integer       :: i, j, l, m, ii, jj
+      integer       :: i, j, l, m
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
-      real(kind=RP) :: MIntSliding(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
 
-      real(kind=RP) :: AVn_e_rot(1:nEqn, 0:Nelx, 0:Nely)
       real(kind=RP) :: tmp(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
 
-      AVn_e_rot = 0.0_RP
-
-      if ((fma % MortarType .ne. MORTAR_SMALL4) .and. .not. present(sliding)) then
-         error stop 'AdaptAviscFluxToMortarFace called on non-slave mortar without sliding: check calling logic'
+      if (fma % MortarType .ne. MORTAR_SMALL4) then
+         error stop 'AdaptAviscFluxToMortarFace called on non-slave mortar: check calling logic'
       end if
 
-      if (.not. present(sliding)) then
-         call GetMortarMInt(fma, MIntXi, MIntEta)
-      else
-         call GetSlidingMInt(fma, MIntSliding)
-      end if
-
-      if (.not. present(sliding)) then
+      call GetMortarMInt(fma, MIntXi, MIntEta)
 
          associate(AVf => fma % storage(1) % AviscFlux)
             AVf = 0.0_RP
@@ -908,25 +808,6 @@
 
          end associate
 
-      else  !sliding mortars
-         if (side==1) then
-            associate(AVf => fma % storage(side) % AviscFlux)
-               AVf = 0.0_RP
-               call SlidingContract(MIntSliding(:,:,side), AVn_e, AVf, &
-                                    fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-            end associate
-         else
-            do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
-               call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), fma % rotation, ii, jj)
-               AVn_e_rot(:,i,j) = AVn_e(:,ii,jj)
-            end do                        ; end do
-            associate(AVf => fma % storage(side) % AviscFlux)
-               AVf = 0.0_RP
-               call SlidingContract(MIntSliding(:,:,side), AVn_e_rot, AVf, &
-                                    fma % slidingDir, self % Nf(1), self % Nf(2), fma % NfLeft(fma % slidingDir))
-            end associate
-         end if
-      end if
 
    end subroutine Face_AdaptAviscFluxToMortarFace
 !
@@ -1043,7 +924,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_ProjectMortarFluxToElements(self, nEqn, whichElements, slaveFace, MortarFlux, sliding)
+   subroutine Face_ProjectMortarFluxToElements(self, nEqn, whichElements, slaveFace, MortarFlux)
       use MappedGeometryClass
       use PhysicsStorage
       implicit none
@@ -1052,25 +933,17 @@
       integer,       intent(in)  :: whichElements(2)
       type(Face), intent(inout)  :: slaveFace !Slave (small) mortar face
       real(kind=RP), intent(in)  :: MortarFlux(1:nEqn, 0:slaveFace % Nf(1), 0:slaveFace % Nf(2))
-      logical, intent(in), optional     :: sliding 
    
-      integer           :: i, j, ii, jj, l, m, side
+      integer           :: i, j, l, m
 
       real(kind=RP) :: MoutXi(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1))
       real(kind=RP) :: MoutEta(0:slaveFace%NfLeft(2), 0:slaveFace%Nf(2))
-      real(kind=RP) :: MoutSliding(0:slaveFace%NfLeft(slaveFace%slidingDir), 0:slaveFace%Nf(slaveFace%slidingDir), 1:2)
 
       real(kind=RP)     :: fStarAux(nEqn, 0:slaveFace % NfLeft(1), 0:slaveFace % NfLeft(2))
-      real(kind=RP)     :: fStarAux2(nEqn, 0:slaveFace % NfRight(1), 0:slaveFace % NfRight(2))
       real(kind=RP)     :: tmp(nEqn, 0:slaveFace % NfLeft(1), 0:slaveFace % Nf(2))
 
-      if (.not.present(sliding)) then 
-         call GetMortarMout(slaveFace, MoutXi, MoutEta)
-      else 
-         call GetSlidingMout(slaveFace, MoutSliding)
-      end if 
+      call GetMortarMout(slaveFace, MoutXi, MoutEta)
 
-      if (.not.present(sliding)) then 
          fStarAux(1:nEqn,:,:) = 0.0_RP 
 
          ! Pass 1: contraction direction 1 (i <- m) -> tmp(i,l)
@@ -1091,45 +964,6 @@
             fStar=fStar + (-fStarAux)
          end associate 
 
-      else !sliding mortar
-         fStarAux(1:nEqn,:,:) = 0.0_RP 
-         if (whichElements(1)==1) then 
-            call SlidingContract( MoutSliding(:,:,1), MortarFlux, fStarAux, slaveFace % slidingDir, &
-                                 slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
-            associate(fStar => self % storage(1) % Fstar)
-               fStar=fStar + slaveFace%s(1) * fStarAux
-            end associate 
-            associate(fStar => self % storage(2) % Fstar)
-               fStar=fStar + slaveFace%s(1) * (-fStarAux)
-            end associate 
-
-         else 
-            fStarAux(1:nEqn,:,:) = 0.0_RP 
-            fStarAux(1:nEqn,:,:) = 0.0_RP
-            call SlidingContract( MoutSliding(:,:,2), MortarFlux, fStarAux, slaveFace % slidingDir, &
-                                 slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
-
-            fStarAux2=0.0_RP
-            fStarAux=slaveFace%s(1) * (fStarAux)
-            associate(fStar => self % storage(2) % Fstar)
-               do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
-                  call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), slaveFace % rotation, ii, jj)
-                  fStarAux2(1:nEqn,ii,jj) = fStarAux(1:nEqn,i,j) 
-               end do                        ; end do
-               fStar=fStar+(-fStarAux2)
-            end associate
-            fStarAux2=0.0_RP
-
-            associate(fStar => self % storage(1) % Fstar)
-               do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
-                  call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), slaveFace % rotation, ii, jj)
-                  fStarAux2(1:nEqn,ii,jj) = fStarAux(1:nEqn,i,j) 
-               end do                        ; end do
-               fStar=fStar+(-fStarAux2)
-            end associate
-
-         end if 
-      end if  
    end subroutine Face_ProjectMortarFluxToElements
 #if defined(NAVIERSTOKES) 
 !
@@ -1300,7 +1134,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_ProjectMortarFluxJacobianToElements(self, nEqn, whichElement,whichderiv, slaveFace, sliding) 
+   subroutine Face_ProjectMortarFluxJacobianToElements(self, nEqn, whichElement,whichderiv, slaveFace) 
       use MappedGeometryClass
       use PhysicsStorage
       implicit none
@@ -1309,7 +1143,6 @@
       integer,       intent(in)  :: whichElement
       integer,       intent(in)  :: whichderiv !<  One can either transfer the derivative with respect to qL (LEFT) or to qR (RIGHT)
       type(Face), target, intent(inout) :: slaveFace
-      logical, intent(in), optional  :: sliding 
 
 !
 !     ---------------
@@ -1323,11 +1156,7 @@
       real(kind=RP) :: MoutXi(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1))
       real(kind=RP) :: MoutEta(0:slaveFace%NfLeft(2), 0:slaveFace%Nf(2))
 
-      !if (.not.present(sliding)) then 
          call GetMortarMout(slaveFace, MoutXi, MoutEta)
-      !else 
-         !call GetSlidingMout(slaveFace, MoutSliding)
-      !end if 
 
          fluxDeriv(1:,1:,0:,0:) => slaveFace % storage(whichderiv) % dFStar_dqF
          dFStar_dqFAux=0.0_RP 
@@ -1466,7 +1295,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_ProjectMortarGradientFluxToElements(self, nEqn, slaveFace, Hflux, whichElements, factor, sliding)
+   subroutine Face_ProjectMortarGradientFluxToElements(self, nEqn, slaveFace, Hflux, whichElements, factor)
       use MappedGeometryClass
       use PhysicsStorage
       implicit none
@@ -1476,26 +1305,18 @@
       real(kind=RP), intent(in), optional  :: Hflux(nEqn, NDIM, 0:slaveFace % Nf(1), 0:slaveFace % Nf(2))
       integer,       intent(in)  :: whichElements(2)
       integer,       intent(in)  :: factor
-      logical, optional, intent(in) :: sliding
    
       real(kind=RP)     :: hStarAux(nEqn, NDIM, 0:slaveFace % NfLeft(1), 0:slaveFace % NfLeft(2))
-      real(kind=RP)     :: hStarAux2(nEqn, NDIM, 0:slaveFace % NfRight(1), 0:slaveFace % NfRight(2))
    
       real(kind=RP)     :: MoutXi(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1))
       real(kind=RP)     :: MoutEta(0:slaveFace%NfLeft(2), 0:slaveFace%Nf(2))
-      real(kind=RP)     :: MoutSliding(0:slaveFace%NfLeft(slaveFace%slidingDir), 0:slaveFace%Nf(slaveFace%slidingDir), 1:2)
    
       real(kind=RP)     :: tmp(nEqn, NDIM, 0:slaveFace % NfLeft(1), 0:slaveFace % Nf(2))
-      integer           :: i, j, l, m, ii, jj
+      integer           :: i, j, l, m
    
-      if (.not.present(sliding)) then
-         call GetMortarMout(slaveFace, MoutXi, MoutEta)
-      else
-         call GetSlidingMout(slaveFace, MoutSliding)
-      end if
+      call GetMortarMout(slaveFace, MoutXi, MoutEta)
    
       hStarAux = 0.0_RP
-      if (.not.present(sliding)) then
    
          ! Pass 1: contraction direction 1 (i <- m) -> tmp(i,l)
          tmp = 0.0_RP
@@ -1515,37 +1336,6 @@
          associate(unStar => self % storage(2) % unStar)
                unStar=unStar+ factor * hStarAux
          end associate
-      else  !sliding
-      if (whichElements(1)==1) then
-         hStarAux = 0.0_RP
-
-         call SlidingContract4( MoutSliding(:,:,whichElements(1)), Hflux, hStarAux, slaveFace % slidingDir, &
-                              slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
-   
-         hStarAux=slaveFace%s(1) * (hStarAux)
-
-         associate(unStar => self % storage(1) % unStar)
-            unStar=unStar+factor*(hStarAux)
-         end associate
-      end if
-      if (whichElements(1)==2) then
-         hStarAux = 0.0_RP
-
-         call SlidingContract4( MoutSliding(:,:,whichElements(1)), Hflux, hStarAux, slaveFace % slidingDir, &
-                              slaveFace % NfLeft(1), slaveFace % NfLeft(2), slaveFace % Nf(slaveFace % slidingDir) )
-
-         hStarAux=slaveFace%s(1) * (hStarAux)
-
-         associate(unStar => self % storage(2) % unStar)
-            do j = 0, self % NfRight(2)   ; do i = 0, self % NfRight(1)
-               call leftIndexes2Right(i,j,self % NfRight(1), self % NfRight(2), slaveFace % rotation, ii, jj)
-               hStarAux2(:,:,ii,jj) = hStarAux(:,:,i,j)
-            end do                        ; end do
-            unStar=unStar+factor*(hStarAux2)
-         end associate
-
-      end if
-      end if
    
    end subroutine Face_ProjectMortarGradientFluxToElements
 !
@@ -1890,7 +1680,7 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_ProjectMortarGradJacobianToElements(self, whichElement, whichderiv, slaveFace, sliding)
+   subroutine Face_ProjectMortarGradJacobianToElements(self, whichElement, whichderiv, slaveFace)
       use MappedGeometryClass
       use PhysicsStorage
       implicit none
@@ -1899,7 +1689,6 @@
       integer,       intent(in)  :: whichElement
       integer,       intent(in)  :: whichderiv !<  One can either transfer the derivative with respect to qL (LEFT) or to qR (RIGHT)
       type(Face), target, intent(inout) :: slaveFace
-      logical, intent(in), optional  :: sliding 
 
 !
 !     ---------------
@@ -1914,11 +1703,7 @@
       real(kind=RP)     :: MoutXi(0:slaveFace%NfLeft(1), 0:slaveFace%Nf(1))
       real(kind=RP)     :: MoutEta(0:slaveFace%NfLeft(2), 0:slaveFace%Nf(2))
 
-      !if (.not.present(sliding)) then 
          call GetMortarMout(slaveFace, MoutXi, MoutEta)
-      !else 
-         !call GetSlidingMout(slaveFace, MoutSliding)
-      !end if 
 
          fluxDeriv(1:,1:,1:,0:,0:) => slaveFace % storage(whichderiv) % dFv_dGradQF
          dFv_dGradQElAux=0.0_RP 
@@ -2183,79 +1968,9 @@
       to % storage = from % storage
       to % MortarType = from % MortarType
       to % Mortarpos = from % Mortarpos
-      to % slidingDir = from % slidingDir
-      if (allocated(from % MIntSliding)) to % MIntSliding = from % MIntSliding
-      if (allocated(from % MoutSliding)) to % MoutSliding = from % MoutSliding
       if (allocated(from % Mortar)) to % Mortar = from % Mortar
       to % n_mpi_mortar = from % n_mpi_mortar
-      to % offset       = from % offset
-      to % s            = from % s
    end subroutine Face_Assign
-!
-!////////////////////////////////////////////////////////////////////////
-!
-!  Builds the projection matrices of a sliding mortar, one pair per side:
-!  side k maps [offset(k) - s(k), offset(k) + s(k)] of its element face onto
-!  the mortar and back.
-!
-   subroutine BuildSlidingMatrices(self, offset, s)
-      implicit none
-      class(Face),   intent(inout) :: self
-      real(kind=RP), intent(in)    :: offset(2), s(2)
-
-      type(InterpolationMatrix_t)  :: tmp
-      integer                      :: side, d
-
-!     The matrices act along the azimuthal (sliding) direction of the face only
-      d = self % slidingDir
-
-!     Reallocate only if the order changed (p-adaptation); the contents are
-!     recomputed below on every call.
-      if (allocated(self % MIntSliding)) then
-         if (any(shape(self % MIntSliding) /= [self % Nf(d)+1, self % NfLeft(d)+1, 2])) &
-            deallocate(self % MIntSliding, self % MoutSliding)
-      end if
-      if (.not. allocated(self % MIntSliding)) then
-         allocate(self % MIntSliding(0:self % Nf(d),     0:self % NfLeft(d), 2))
-         allocate(self % MoutSliding(0:self % NfLeft(d), 0:self % Nf(d),     2))
-      end if
-
-      do side = 1, 2
-         call tmp % construct(self % NfLeft(d), self % Nf(d), offset(side), s(side), big2small)
-         self % MIntSliding(:,:,side) = tmp % T
-         call tmp % destruct
-
-         call tmp % construct(self % Nf(d), self % NfLeft(d), offset(side), s(side), small2big)
-         self % MoutSliding(:,:,side) = tmp % T
-         call tmp % destruct
-      end do
-
-   end subroutine BuildSlidingMatrices
-!
-!////////////////////////////////////////////////////////////////////////
-!
-
-!  Get the projection matrices for sliding mortars
-!
-   subroutine GetSlidingMInt(fma, MInt)
-      implicit none
-      type(Face),    intent(in)  :: fma
-      real(kind=RP), intent(out) :: MInt(0:fma%Nf(fma%slidingDir), 0:fma%NfLeft(fma%slidingDir), 1:2)
-
-      MInt = fma % MIntSliding
-
-   end subroutine GetSlidingMInt
-!
-!////////////////////////////////////////////////////////////////////////
-!
-   subroutine GetSlidingMout(fma, Mout)
-      implicit none
-      type(Face),    intent(in)  :: fma
-      real(kind=RP), intent(out) :: Mout(0:fma%NfLeft(fma%slidingDir), 0:fma%Nf(fma%slidingDir), 1:2)
-
-      Mout = fma % MoutSliding
-
-   end subroutine GetSlidingMout
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -2308,53 +2023,6 @@
       end select
 
    end subroutine GetMortarMout
-!
-!////////////////////////////////////////////////////////////////////////
-!
-!  Subroutine used by the sliding mortars only, to contract one face direction
-!  with the mortar operator
-   pure subroutine SlidingContract(M, Ain, Aout, dir, N1, N2, Nl)
-      implicit none
-      real(kind=RP), intent(in) :: M(0:,0:)
-      real(kind=RP), intent(in), contiguous :: Ain (:,0:,0:)
-      real(kind=RP), intent(inout), contiguous :: Aout(:,0:,0:)
-      integer, intent(in) :: dir, N1, N2, Nl
-      integer :: i, j, l
-
-         if ( dir == 2 ) then
-            do l = 0, Nl ; do j = 0, N2 ; do i = 0, N1
-               Aout(:,i,j) = Aout(:,i,j) + M(j,l) * Ain(:,i,l)
-            end do ; end do ; end do
-         else
-            do l = 0, Nl ; do j = 0, N2 ; do i = 0, N1
-               Aout(:,i,j) = Aout(:,i,j) + M(i,l) * Ain(:,l,j)
-            end do ; end do ; end do
-         end if
-
-   end subroutine SlidingContract
-!
-!////////////////////////////////////////////////////////////////////////
-!
-!  Same as SlidingContract, for arrays with two leading dimensions
-   pure subroutine SlidingContract4(M, Ain, Aout, dir, N1, N2, Nl)
-      implicit none
-      real(kind=RP), intent(in) :: M(0:,0:)
-      real(kind=RP), intent(in), contiguous :: Ain (:,:,0:,0:)
-      real(kind=RP), intent(inout), contiguous :: Aout(:,:,0:,0:)
-      integer, intent(in) :: dir, N1, N2, Nl
-      integer :: i, j, l
-
-      if ( dir == 2 ) then
-         do l = 0, Nl ; do j = 0, N2 ; do i = 0, N1
-            Aout(:,:,i,j) = Aout(:,:,i,j) + M(j,l) * Ain(:,:,i,l)
-         end do ; end do ; end do
-      else
-         do l = 0, Nl ; do j = 0, N2 ; do i = 0, N1
-               Aout(:,:,i,j) = Aout(:,:,i,j) + M(i,l) * Ain(:,:,l,j)
-         end do ; end do ; end do
-      end if
-
-   end subroutine SlidingContract4
 
 end Module FaceClass
    

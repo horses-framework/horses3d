@@ -56,7 +56,7 @@
 !     Main hex-element type
 !     ---------------------
       TYPE Element
-         integer                         :: MortarFaces(6)     !0=Conforming; 1=Master; 2= Slave, 3=Master_sliding; 4= Slave_sliding
+         integer                         :: MortarFaces(6)     !0=Conforming; 1=Master; 2= Slave
          real(kind=RP)                   :: Psvv
          logical                         :: hasSharedFaces
          integer                         :: dir2D
@@ -83,7 +83,6 @@
          logical, dimension(:,:,:), allocatable :: isInsideBody, isForcingPoint ! Immersed boundaty term -> if InsideBody(i,j,k) = true, the point(i,j,k) is inside the body (IB)	
          integer, dimension(:,:,:), allocatable :: STL !STL file the DoFbelongs to if isInsideBody = .true. (IB)
          integer                                :: IP_index
-         logical                                :: sliding
          contains
             procedure   :: Construct               => HexElement_Construct
             procedure   :: Destruct                => HexElement_Destruct
@@ -131,7 +130,6 @@
          self % MLevel              = 1
          self % ML_error_ratio      = 1.0_RP
          self % MortarFaces         = 0 
-         self % sliding             = .false.
 !
 !        ----------------------------------------
 !        Solution Storage is allocated separately
@@ -305,11 +303,6 @@
                      faces(fL % Mortar(m)))
                   end if 
                end do 
-            elseif (fL % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fL%Mortar)
-                  call fL % AdaptSolutionToMortarFace(nEqn, N(2), N(3), QL   , self % faceSide(ELEFT  ), QdotL, computeQdot,&
-                     faces(fL % Mortar(m)), .true.)
-               end do 
             else 
                call fL   % AdaptSolutionToFace(nEqn, N(2), N(3), QL   , self % faceSide(ELEFT  ), QdotL, computeQdot)
             end if 
@@ -323,11 +316,6 @@
                      faces(fR % Mortar(m)))
                   end if 
                end do 
-            elseif (fR % MortarType == MORTAR_SLIDING) then 
-                  do m=1,size(fR%Mortar)
-                     call fR % AdaptSolutionToMortarFace(nEqn, N(2), N(3), QR   , self % faceSide(ERIGHT  ), QdotR, computeQdot,&
-                        faces(fR % Mortar(m)), .true.)
-                  end do 
             else 
                call fR   % AdaptSolutionToFace(nEqn, N(2), N(3), QR   , self % faceSide(ERIGHT ), QdotR, computeQdot)
             end if 
@@ -341,11 +329,6 @@
                      faces(fFR % Mortar(m)))
                   end if 
                end do 
-               elseif (fFR % MortarType == MORTAR_SLIDING) then 
-                  do m=1,size(fFR%Mortar)
-                     call fFR % AdaptSolutionToMortarFace(nEqn, N(1), N(3), QFR   , self % faceSide(EFRONT  ), QdotFR, computeQdot,&
-                        faces(fFR % Mortar(m)), .true.)
-                  end do 
             else 
                call fFR   % AdaptSolutionToFace(nEqn, N(1), N(3), QFR   , self % faceSide(EFRONT ), QdotFR, computeQdot)
             end if 
@@ -359,11 +342,6 @@
                      faces(fBK % Mortar(m)))
                   end if
                end do 
-               elseif (fBK % MortarType == MORTAR_SLIDING) then 
-                  do m=1,size(fBK%Mortar)
-                     call fBK % AdaptSolutionToMortarFace(nEqn, N(1), N(3), QBK   , self % faceSide(EBACK  ), QdotBK, computeQdot,&
-                        faces(fBK % Mortar(m)), .true.)
-                  end do 
             else 
                call fBK   % AdaptSolutionToFace(nEqn, N(1), N(3), QBK   , self % faceSide(EBACK  ), QdotBK, computeQdot)
             end if 
@@ -377,11 +355,6 @@
                      faces(fBOT % Mortar(m)))
                   end if 
                end do 
-               elseif (fBOT % MortarType == MORTAR_SLIDING) then 
-                  do m=1,size(fBOT%Mortar)
-                     call fBOT % AdaptSolutionToMortarFace(nEqn, N(1), N(2), QBOT   , self % faceSide(EBOTTOM  ), QdotBOT, computeQdot,&
-                        faces(fBOT % Mortar(m)), .true.)
-                  end do 
             else 
                call fBOT   % AdaptSolutionToFace(nEqn, N(1), N(2), QBOT   , self % faceSide(EBOTTOM), QdotBOT, computeQdot)
             end if 
@@ -395,11 +368,6 @@
                      faces(fT % Mortar(m)))
                   end if 
                end do 
-               elseif (fT % MortarType == MORTAR_SLIDING) then 
-                  do m=1,size(fT%Mortar)
-                     call fT % AdaptSolutionToMortarFace(nEqn, N(1), N(2), QT   , self % faceSide(ETOP  ), QdotT, computeQdot,&
-                        faces(fT % Mortar(m)), .true.)
-                  end do 
             else 
                call fT   % AdaptSolutionToFace(nEqn, N(1), N(2), QT   , self % faceSide(ETOP   ), QdotT, computeQdot)
             end if 
@@ -486,10 +454,6 @@
                      call fL % AdaptGradientsToMortarFace(nGradEqn, N(2), N(3), UxL , UyL , UzL , self % faceSide(ELEFT), faces(fL % Mortar(m)))
                   end if 
                end do 
-            elseif(fL % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fL%Mortar)
-                  call fL % AdaptGradientsToMortarFace(nGradEqn, N(2), N(3), UxL , UyL , UzL , self % faceSide(ELEFT), faces(fL % Mortar(m)), .true.)
-               end do 
             else 
                call fL   % AdaptGradientsToFace(nGradEqn, N(2), N(3), UxL , UyL , UzL , self % faceSide(ELEFT  ))
             end if 
@@ -502,10 +466,6 @@
                   if (fR % Mortar(m) .ne. 0) then 
                      call fR % AdaptGradientsToMortarFace(nGradEqn, N(2), N(3), UxR , UyR , UzR , self % faceSide(ERIGHT), faces(fR % Mortar(m)))
                   end if 
-               end do 
-            elseif(fR % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fR%Mortar)
-                  call fR % AdaptGradientsToMortarFace(nGradEqn, N(2), N(3), UxR , UyR , UzR , self % faceSide(ERIGHT), faces(fR % Mortar(m)), .true.)
                end do 
             else 
                call fR   % AdaptGradientsToFace(nGradEqn, N(2), N(3), UxR , UyR , UzR , self % faceSide(ERIGHT  ))
@@ -520,10 +480,6 @@
                      call fFR % AdaptGradientsToMortarFace(nGradEqn, N(1), N(3), UxFR , UyFR , UzFR , self % faceSide(EFRONT), faces(fFR % Mortar(m)))
                   end if 
                end do 
-            elseif(fFR % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fFR%Mortar)
-                  call fFR % AdaptGradientsToMortarFace(nGradEqn, N(1), N(3), UxFR , UyFR , UzFR , self % faceSide(EFRONT), faces(fFR % Mortar(m)), .true.)
-               end do 
             else 
                call fFR   % AdaptGradientsToFace(nGradEqn, N(1), N(3), UxFR , UyFR , UzFR , self % faceSide(EFRONT  ))
             end if 
@@ -536,10 +492,6 @@
                   if (fBK % Mortar(m) .ne. 0) then 
                      call fBK % AdaptGradientsToMortarFace(nGradEqn, N(1), N(3), UxBK , UyBK , UzBK , self % faceSide(EBACK), faces(fBK % Mortar(m)))
                   end if 
-               end do 
-            elseif(fBK % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fBK%Mortar)
-                  call fBK % AdaptGradientsToMortarFace(nGradEqn, N(1), N(3), UxBK , UyBK , UzBK , self % faceSide(EBACK), faces(fBK % Mortar(m)), .true.)
                end do 
             else 
                call fBK   % AdaptGradientsToFace(nGradEqn, N(1), N(3), UxBK , UyBK , UzBK , self % faceSide(EBACK  ))
@@ -554,10 +506,6 @@
                      call fBOT % AdaptGradientsToMortarFace(nGradEqn, N(1), N(2), UxBT , UyBT , UzBT , self % faceSide(EBOTTOM), faces(fBOT % Mortar(m)))
                   end if 
                end do 
-            elseif(fBOT % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fBOT%Mortar)
-                  call fBOT % AdaptGradientsToMortarFace(nGradEqn, N(1), N(2), UxBT , UyBT , UzBT , self % faceSide(EBOTTOM), faces(fBOT % Mortar(m)), .true.)
-               end do 
             else 
                call fBOT   % AdaptGradientsToFace(nGradEqn, N(1), N(2), UxBT , UyBT , UzBT , self % faceSide(EBOTTOM  ))
             end if 
@@ -570,10 +518,6 @@
                   if (fT % Mortar(m) .ne. 0) then 
                      call fT % AdaptGradientsToMortarFace(nGradEqn, N(1), N(2), UxT , UyT , UzT , self % faceSide(ETOP), faces(fT % Mortar(m)))
                   end if 
-               end do 
-            elseif(fT % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fT%Mortar)
-                  call fT % AdaptGradientsToMortarFace(nGradEqn, N(1), N(2), UxT , UyT , UzT , self % faceSide(ETOP), faces(fT % Mortar(m)), .true.)
                end do 
             else 
                call fT   % AdaptGradientsToFace(nGradEqn, N(1), N(2), UxT , UyT , UzT , self % faceSide(ETOP  ))
@@ -642,10 +586,6 @@
                      call fL % AdaptAviscFluxToMortarFace(nEqn, N(2), N(3), VL, self % faceSide(ELEFT), faces(fL % Mortar(m)))
                   end if 
                end do 
-            elseif (fL % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fL%Mortar)
-                  call fL % AdaptAviscFluxToMortarFace(nEqn, N(2), N(3), VL, self % faceSide(ELEFT), faces(fL % Mortar(m)), .true.)
-               end do 
             else 
                call fL   % AdaptAviscFluxToFace(nEqn, N(2), N(3), VL, self % faceSide(ELEFT  ))
             end if 
@@ -658,10 +598,6 @@
                   if (fR % Mortar(m) .ne. 0) then 
                      call fR % AdaptAviscFluxToMortarFace(nEqn, N(2), N(3), VR, self % faceSide(ERIGHT), faces(fR % Mortar(m)))
                   end if 
-               end do 
-            elseif (fR % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fR%Mortar)
-                  call fR % AdaptAviscFluxToMortarFace(nEqn, N(2), N(3), VR, self % faceSide(ERIGHT), faces(fR % Mortar(m)), .true.)
                end do 
             else 
                call fR   % AdaptAviscFluxToFace(nEqn, N(2), N(3), VR, self % faceSide(ERIGHT  ))
@@ -676,10 +612,6 @@
                      call fFR % AdaptAviscFluxToMortarFace(nEqn, N(1), N(3), VFR, self % faceSide(EFRONT), faces(fFR % Mortar(m)))
                   end if 
                end do 
-            elseif (fFR % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fFR%Mortar)
-                  call fFR % AdaptAviscFluxToMortarFace(nEqn, N(1), N(3), VFR, self % faceSide(EFRONT), faces(fFR % Mortar(m)), .true.)
-               end do 
             else 
                call fFR   % AdaptAviscFluxToFace(nEqn, N(1), N(3), VFR, self % faceSide(EFRONT  ))
             end if 
@@ -692,10 +624,6 @@
                   if (fBK % Mortar(m) .ne. 0) then 
                      call fBK % AdaptAviscFluxToMortarFace(nEqn, N(1), N(3), VBK, self % faceSide(EBACK), faces(fBK % Mortar(m)))
                   end if 
-               end do 
-            elseif (fBK % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fBK%Mortar)
-                  call fBK % AdaptAviscFluxToMortarFace(nEqn, N(1), N(3), VBK, self % faceSide(EBACK), faces(fBK % Mortar(m)), .true.)
                end do 
             else 
                call fBK   % AdaptAviscFluxToFace(nEqn, N(1), N(3), VBK, self % faceSide(EBACK  ))
@@ -710,10 +638,6 @@
                      call fBOT % AdaptAviscFluxToMortarFace(nEqn, N(1), N(2), VBOT, self % faceSide(EBOTTOM), faces(fBOT % Mortar(m)))
                   end if 
                end do 
-            elseif (fBOT % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fBOT%Mortar)
-                  call fBOT % AdaptAviscFluxToMortarFace(nEqn, N(1), N(2), VBOT, self % faceSide(EBOTTOM), faces(fBOT % Mortar(m)), .true.)
-               end do 
             else 
                call fBOT   % AdaptAviscFluxToFace(nEqn, N(1), N(2), VBOT, self % faceSide(EBOTTOM  ))
             end if 
@@ -726,10 +650,6 @@
                   if (fT % Mortar(m) .ne. 0) then 
                      call fT % AdaptAviscFluxToMortarFace(nEqn, N(1), N(2), VT, self % faceSide(ETOP), faces(fT % Mortar(m)))
                   end if 
-               end do 
-            elseif (fT % MortarType == MORTAR_SLIDING) then 
-               do m=1,size(fT%Mortar)
-                  call fT % AdaptAviscFluxToMortarFace(nEqn, N(1), N(2), VT, self % faceSide(ETOP), faces(fT % Mortar(m)), .true.)
                end do 
             else 
                call fT   % AdaptAviscFluxToFace(nEqn, N(1), N(2), VT, self % faceSide(ETOP  ))
@@ -1304,8 +1224,6 @@ subroutine HexElement_ProlongBaseSolutionToFaces(self, nEqn, fFR, fBK, fBOT, fR,
                      call fL % AdaptBaseSolutionToMortarFace(nEqn, N(2), N(3), QL, self % faceSide(ELEFT  ), faces(fL % Mortar(m)))
                   end if
                end do
-            elseif (fL % MortarType == MORTAR_SLIDING) then
-               error stop 'ProlongBaseSolutionToFaces: sliding mortars not supported for base solution'
             else
                call fL   % AdaptBaseSolutionToFace(nEqn, N(2), N(3), QL, self % faceSide(ELEFT  ))
             end if
@@ -1318,8 +1236,6 @@ subroutine HexElement_ProlongBaseSolutionToFaces(self, nEqn, fFR, fBK, fBOT, fR,
                      call fR % AdaptBaseSolutionToMortarFace(nEqn, N(2), N(3), QR, self % faceSide(ERIGHT ), faces(fR % Mortar(m)))
                   end if
                end do
-            elseif (fR % MortarType == MORTAR_SLIDING) then
-               error stop 'ProlongBaseSolutionToFaces: sliding mortars not supported for base solution'
             else
                call fR   % AdaptBaseSolutionToFace(nEqn, N(2), N(3), QR, self % faceSide(ERIGHT ))
             end if
@@ -1332,8 +1248,6 @@ subroutine HexElement_ProlongBaseSolutionToFaces(self, nEqn, fFR, fBK, fBOT, fR,
                      call fFR % AdaptBaseSolutionToMortarFace(nEqn, N(1), N(3), QFR, self % faceSide(EFRONT ), faces(fFR % Mortar(m)))
                   end if
                end do
-            elseif (fFR % MortarType == MORTAR_SLIDING) then
-               error stop 'ProlongBaseSolutionToFaces: sliding mortars not supported for base solution'
             else
                call fFR   % AdaptBaseSolutionToFace(nEqn, N(1), N(3), QFR, self % faceSide(EFRONT ))
             end if
@@ -1346,8 +1260,6 @@ subroutine HexElement_ProlongBaseSolutionToFaces(self, nEqn, fFR, fBK, fBOT, fR,
                      call fBK % AdaptBaseSolutionToMortarFace(nEqn, N(1), N(3), QBK, self % faceSide(EBACK  ), faces(fBK % Mortar(m)))
                   end if
                end do
-            elseif (fBK % MortarType == MORTAR_SLIDING) then
-               error stop 'ProlongBaseSolutionToFaces: sliding mortars not supported for base solution'
             else
                call fBK   % AdaptBaseSolutionToFace(nEqn, N(1), N(3), QBK, self % faceSide(EBACK  ))
             end if
@@ -1360,8 +1272,6 @@ subroutine HexElement_ProlongBaseSolutionToFaces(self, nEqn, fFR, fBK, fBOT, fR,
                      call fBOT % AdaptBaseSolutionToMortarFace(nEqn, N(1), N(2), QBOT, self % faceSide(EBOTTOM), faces(fBOT % Mortar(m)))
                   end if
                end do
-            elseif (fBOT % MortarType == MORTAR_SLIDING) then
-               error stop 'ProlongBaseSolutionToFaces: sliding mortars not supported for base solution'
             else
                call fBOT   % AdaptBaseSolutionToFace(nEqn, N(1), N(2), QBOT, self % faceSide(EBOTTOM))
             end if
@@ -1374,8 +1284,6 @@ subroutine HexElement_ProlongBaseSolutionToFaces(self, nEqn, fFR, fBK, fBOT, fR,
                      call fT % AdaptBaseSolutionToMortarFace(nEqn, N(1), N(2), QT, self % faceSide(ETOP  ), faces(fT % Mortar(m)))
                   end if
                end do
-            elseif (fT % MortarType == MORTAR_SLIDING) then
-               error stop 'ProlongBaseSolutionToFaces: sliding mortars not supported for base solution'
             else
                call fT   % AdaptBaseSolutionToFace(nEqn, N(1), N(2), QT, self % faceSide(ETOP   ))
             end if
