@@ -54,7 +54,6 @@ INTEGER, PARAMETER :: TIME_ACCURATE = 0, STEADY_STATE = 1
          class(pAdaptation_t), allocatable      :: pAdaptator
          type(adaptiveTimeStep_t)               :: adaptiveTimeStep
          type(AutosaveLambVector_t)             :: LambVectorSave
-         type(AutosaveSlidingMesh_t)            :: SlidingMeshSave
          type(MultiTauEstim_t)                  :: TauEstimator
          character(len=LINE_LENGTH)             :: integration_method
          integer                                :: RKStep_key
@@ -367,8 +366,6 @@ SUBROUTINE constructTimeIntegrator(self,controlVariables, sem, initial_iter, ini
 
          call self % LambVectorSave % Configure(controlVariables, initial_time)
 
-         call self % SlidingMeshSave % Configure(controlVariables, initial_time)
-
 !        The IMEX matrix is factorized for the first dt only, so nothing may change or shorten the step (see CorrectDt)
          if ( self % integration_method == IMEX_SOLVER ) then
             imexStepChanges = self % Compute_dt .or. self % adaptive_dt                   .or. &
@@ -627,7 +624,6 @@ IMPLICIT NONE
       integer                       :: eID
 	  logical                       :: updatelevel
       CHARACTER(len=LINE_LENGTH)    :: SolutionFileName
-      CHARACTER(len=LINE_LENGTH)    :: filename
       ! Time-step solvers:
       type(FASMultigrid_t)          :: FASSolver
       type(AnisFASMultigrid_t)      :: AnisFASSolver
@@ -845,21 +841,6 @@ DO k = sem  % numberOfTimeSteps, self % initial_iter + self % numTimeSteps-1
          call LambInterpolation % interpolate(sem % mesh, t)
 #endif
 !
-!        Sliding mesh: arm the ALE fluxes for this step. The grid angular speed
-!        is exactly the angle the geometry advances per step divided by the
-!        step size, so flux and mesh motion cannot drift apart even with a
-!        CFL-based (varying) dt. The geometry itself is advanced inside the
-!        RK3 stepper, once per stage, so every stage residual is evaluated at
-!        its own stage position. Other integrators are not wired yet and run
-!        with a frozen mesh and inertial fluxes.
-!        ----------------------------------------------------------------------
-         if ( sem % mesh % SlidingMesh % active .and. self % integratorType == TIME_ACCURATE .and. &
-            self % integration_method == EXPLICIT_SOLVER .and. (.not. self % adaptive_dt) .and. &
-            self % RKStep_key == RK3_KEY ) then
-            sem % mesh % SlidingMesh % angularVelocity = sem % mesh % SlidingMesh % theta / dt
-            sem % mesh % slidingflux = .true.
-         end if
-!
 !        Perform time step
 !        -----------------
          SELECT CASE (self % integration_method)
@@ -940,19 +921,6 @@ DO k = sem  % numberOfTimeSteps, self % initial_iter + self % numTimeSteps-1
 !        ---------------
    call Monitors % UpdateValues( sem % mesh, t, k+1, maxResidual, self% autosave% Autosave(k+1), dt )
 
-   if (sem%mesh%SlidingMesh%active) then 
-
-      ! Sliding mesh autosave
-      if ( self % SlidingMeshSave % Autosave(k+1) ) then
-         write(filename,'(A,A,I10.10)') trim(SolutionFileName), "_", k+1
-         call sem % mesh % Export( trim(filename) )
-      end if
-      
-      IF( (MOD( k+1, self % outputInterval) == 0) .or. (k .eq. self % initial_iter) ) then 
-         !write(*,*) 'writing malla',achar(48+(k/9))
-        ! call sem % mesh % Export( "malla"//achar(48+(k/9)) )
-      end if 
-   end if 
 !
 !        Update samplings
 !        ----------------
@@ -1202,8 +1170,7 @@ real(kind=RP) :: dt_temp
       integer, parameter :: ADAPT       = 2
       integer, parameter :: SURFSAVE    = 3
       integer, parameter :: LAMBSAVE    = 4
-      integer, parameter :: SLIDINGMESHSAVE = 5
-      integer, parameter :: DONT_KNOW   = 6
+      integer, parameter :: DONT_KNOW   = 5
       integer, save :: next_time_will = DONT_KNOW
       !----------------------------------------------------------
 
@@ -1214,7 +1181,6 @@ real(kind=RP) :: dt_temp
       self % autosave   % performAutosave = .FALSE.
       surfacesMesh % autosave % performAutosave = .FALSE.
       self % LambVectorSave % performAutosave = .FALSE.
-      self % SlidingMeshSave   % performAutosave = .FALSE.
       dt_out = dt_in
 
 !
@@ -1256,7 +1222,7 @@ select case (next_time_will)
          end if
 
          self % autosave % nextAutosaveTime = self % autosave % nextAutosaveTime + self % autosave % time_interval
-         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
+         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
       end if
 
    case (ADAPT)
@@ -1281,7 +1247,7 @@ select case (next_time_will)
          end if
 
          self % pAdaptator % nextAdaptationTime = self % pAdaptator % nextAdaptationTime + self % pAdaptator % time_interval
-         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
+         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
       end if
 
    case (SURFSAVE)
@@ -1306,7 +1272,7 @@ select case (next_time_will)
          end if
 
          surfacesMesh % autosave % nextAutosaveTime = surfacesMesh % autosave % nextAutosaveTime + surfacesMesh % autosave % time_interval
-         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
+         next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
       end if
          
          case (LAMBSAVE)
@@ -1331,17 +1297,7 @@ select case (next_time_will)
                end if
 
                self % LambVectorSave % nextAutosaveTime = self % LambVectorSave % nextAutosaveTime + self % LambVectorSave % time_interval
-               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
-            end if
-
-         case (SLIDINGMESHSAVE)
-
-            if ( self % SlidingMeshSave % nextAutosaveTime < (t + dt_out) ) then
-               dt_out = self % SlidingMeshSave % nextAutosaveTime - t
-               self % SlidingMeshSave % performAutosave = .TRUE.
-
-               self % SlidingMeshSave % nextAutosaveTime = self % SlidingMeshSave % nextAutosaveTime + self % SlidingMeshSave % time_interval
-               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
+               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
             end if
 
    case (DONT_KNOW)
@@ -1349,10 +1305,9 @@ select case (next_time_will)
             if (  self % pAdaptator % adaptation_mode == ADAPT_DYNAMIC_TIME .or. &
                   surfacesMesh % autosave % mode      == AUTOSAVE_BY_TIME .or. &
                   self % autosave % mode              == AUTOSAVE_BY_TIME .or. &
-self % LambVectorSave % mode        == AUTOSAVE_BY_TIME .or. &
-                  self % SlidingMeshSave % mode       == AUTOSAVE_BY_TIME) then
+                  self % LambVectorSave % mode        == AUTOSAVE_BY_TIME) then
 
-               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime, self % SlidingMeshSave % nextAutosaveTime],1)
+               next_time_will = minloc([self % autosave % nextAutosaveTime, self % pAdaptator % nextAdaptationTime, surfacesMesh % autosave % nextAutosaveTime, self % LambVectorSave % nextAutosaveTime],1)
                dt_temp = self % CorrectDt (t, dt_out)
                dt_out  = dt_temp
             else

@@ -233,7 +233,6 @@ module EllipticIP
    !           ----------------
                fIDs = e % faceIDs
 
-            if (.not.mesh%SlidingMesh%active) then 
                if (.not.mesh%nonconforming) then 
                call e % ProlongGradientsToFaces(nGradEqn, mesh % faces(fIDs(1)),&
                                                 mesh % faces(fIDs(2)),&
@@ -250,16 +249,6 @@ module EllipticIP
                                              mesh % faces(fIDs(6)),&
                                              faces=mesh % faces)
                end if 
-            else 
-               call e %  ProlongGradientsToFaces(nGradEqn, &
-                                             fFR=mesh % faces(fIDs(1)),&
-                                             fBK=mesh % faces(fIDs(2)),&
-                                             fBOT=mesh % faces(fIDs(3)),&
-                                             fR=mesh % faces(fIDs(4)),&
-                                             fT=mesh % faces(fIDs(5)),&
-                                             fL=mesh % faces(fIDs(6)),&
-                                             faces=mesh % mortar_faces )
-            end if  
                end associate 
             end do
 !$omp end do   
@@ -272,7 +261,6 @@ module EllipticIP
    !           Prolong to faces
    !           ----------------
                fIDs = e % faceIDs
-               if (.not.mesh%SlidingMesh%active) then 
                   if (.not.mesh%nonconforming) then 
                   call e % ProlongGradientsToFaces(nGradEqn, mesh % faces(fIDs(1)),&
                                                 mesh % faces(fIDs(2)),&
@@ -289,16 +277,6 @@ module EllipticIP
                                                 mesh % faces(fIDs(6)),&
                                                 faces=mesh % faces)
                   end if 
-               else 
-                  call e %  ProlongGradientsToFaces(nGradEqn, &
-                                                fFR=mesh % faces(fIDs(1)),&
-                                                fBK=mesh % faces(fIDs(2)),&
-                                                fBOT=mesh % faces(fIDs(3)),&
-                                                fR=mesh % faces(fIDs(4)),&
-                                                fT=mesh % faces(fIDs(5)),&
-                                                fL=mesh % faces(fIDs(6)),&
-                                                faces=mesh % mortar_faces )
-               end if 
                end associate 
             end do
 !$omp end do 
@@ -320,14 +298,6 @@ module EllipticIP
 !$omp do schedule(runtime) private(fID)
             do iFace = 1, size(mesh % HO_FacesInterior)
                fID = mesh % HO_FacesInterior(iFace)
-               if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then 
-                  associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
-                     unStar=0.0_RP
-                  end associate
-                  associate(unStar=>mesh% faces(fID)%storage(2)%unStar)
-                     unStar=0.0_RP
-                  end associate 
-               end if 
                if (mesh % faces(fID) % MortarType == MORTAR_BIG) then 
                   associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                      unStar=0.0_RP
@@ -350,14 +320,6 @@ module EllipticIP
 !$omp do schedule(runtime) private(fID)
             do iFace = 1, size(mesh % faces_interior)
                fID = mesh % faces_interior(iFace)
-               if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then 
-                  associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
-                     unStar=0.0_RP
-                  end associate
-                  associate(unStar=>mesh% faces(fID)%storage(2)%unStar)
-                     unStar=0.0_RP
-                  end associate 
-               end if 
                if (mesh % faces(fID) % MortarType == MORTAR_BIG) then 
                   associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                      unStar=0.0_RP
@@ -377,38 +339,6 @@ module EllipticIP
             end do
 !$omp end do 
          end if
-
-      if (mesh%SlidingMesh%active) then 
-!$omp do schedule(runtime) private(fID)
-         do iFace = 1, size(mesh % mortar_faces)
-            fID = mesh % mortar_faces(iFace)%ID
-            associate(unStar=>mesh % faces(mesh % mortar_faces(fID)%Mortar(1))%storage(1)%unStar)
-               unStar=0.0_RP
-            end associate
-            associate(unStar=>mesh % faces(mesh % mortar_faces(fID)%Mortar(1))%storage(2)%unStar)
-               unStar=0.0_RP
-            end associate
-
-            associate(unStar=>mesh % faces(mesh % mortar_faces(fID)%Mortar(2))%storage(1)%unStar)
-               unStar=0.0_RP
-            end associate
-            associate(unStar=>mesh % faces(mesh % mortar_faces(fID)%Mortar(2))%storage(2)%unStar)
-               unStar=0.0_RP
-            end associate
-         end do 
-!$omp end do        
-      end if 
-
-      if (mesh%SlidingMesh%active) then 
-!$omp single
-         do iFace = 1, size(mesh % mortar_faces)
-            fID = mesh % mortar_faces(iFace)%ID
-            call IP_GradientInterfaceSolution(f=mesh % mortar_faces(fID), nEqn=nEqn, nGradEqn=nGradEqn, GetGradients=GetGradients,&
-            masterFace1=mesh % faces (mesh % mortar_faces(fID)%Mortar(1)), masterFace2=mesh % faces (mesh % mortar_faces(fID)%Mortar(2)), sliding=.true.)
-            
-         end do 
-!$omp end single       
-      end if 
 
          if (HOElements) then
 !$omp do schedule(runtime) private(fID)
@@ -570,7 +500,7 @@ module EllipticIP
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !
-      subroutine IP_GradientInterfaceSolution(f, nEqn, nGradEqn, GetGradients, masterFace1, masterFace2, sliding)
+      subroutine IP_GradientInterfaceSolution(f, nEqn, nGradEqn, GetGradients, masterFace1)
          use Physics  
          use ElementClass
          use FaceClass
@@ -584,8 +514,6 @@ module EllipticIP
          integer, intent(in)              :: nEqn, nGradEqn
          procedure(GetGradientValues_f)   :: GetGradients
          type(Face), optional             :: masterFace1
-         type(Face), optional             :: masterFace2
-         logical, optional                :: sliding 
 
 !
 !        ---------------
@@ -621,7 +549,6 @@ module EllipticIP
             Hflux(:,IZ,i,j) = Uhat * f % geom % normal(IZ,i,j)
          end do               ; end do
 
-      if (.not.present(sliding)) then 
          if (f % MortarType == MORTAR_NONE) then 
          call f % ProjectGradientFluxToElements(nGradEqn, HFlux,(/1,2/),1)
          end if 
@@ -629,11 +556,6 @@ module EllipticIP
             call masterFace1 % ProjectMortarGradientFluxToElements(nEqn=nGradEqn, slaveFace=f, HFlux=HFlux,whichElements=(/0,2/),factor=1)
             call f % ProjectGradientFluxToElements(nGradEqn, HFlux,(/0,2/),1)
          end if 
-      else 
-         call masterFace1 % ProjectMortarGradientFluxToElements(nEqn=nGradEqn, slaveFace=f, Hflux=HFlux,whichElements=(/1,0/),factor=1, sliding=sliding) 
-
-         call masterFace2 % ProjectMortarGradientFluxToElements(nEqn=nGradEqn, slaveFace=f, Hflux=HFlux,whichElements=(/2,0/),factor=1,sliding=sliding) 
-      end if 
          
       end subroutine IP_GradientInterfaceSolution   
 

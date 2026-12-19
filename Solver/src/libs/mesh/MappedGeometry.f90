@@ -487,7 +487,7 @@ Module MappedGeometryClass
 !  -----------------------------------------
 !  Computation of the metric terms on a face
 !  -----------------------------------------
-   subroutine ConstructMappedGeometryFace(self, Nf, Nelf, Nel, Nel3D, geom, hexMap, side, projType, eSide, rot, sliding, slidingMInt, scale, slidingDir)
+   subroutine ConstructMappedGeometryFace(self, Nf, Nelf, Nel, Nel3D, geom, hexMap, side, projType, eSide, rot)
       use PhysicsStorage
       use InterpolationMatrices
       implicit none
@@ -503,10 +503,6 @@ Module MappedGeometryClass
       integer,                   intent(in)     :: eSide
       integer,                   intent(in)     :: rot
 
-      logical,   optional,       intent(in)     :: sliding 
-      real(kind=RP), optional,   intent(in)     :: slidingMInt(0:,0:)   ! side-1 sliding matrix of this mortar 
-      real(kind=RP), optional,   intent(in)     :: scale
-      integer, optional,         intent(in)     :: slidingDir
 !
 !     ---------------
 !     Local variables
@@ -523,7 +519,6 @@ Module MappedGeometryClass
       real(kind=RP)  :: GradEtaRot (NDIM,0:Nelf(1),0:Nelf(2))
       real(kind=RP)  :: GradZetaRot(NDIM,0:Nelf(1),0:Nelf(2))
       real(kind=RP)  :: x(3)
-      real(kind=RP) ::  xrot(NDIM, 0:Nelf(1), 0:Nf(2))
 
       if (.not.allocated(self % jacobian)) allocate( self % jacobian(0:Nf(1), 0:Nf(2)))
       if (.not.allocated(self % x)) allocate( self % x       (NDIM, 0:Nf(1), 0:Nf(2)))
@@ -744,44 +739,6 @@ Module MappedGeometryClass
             end do                 ; end do
          end do                  ; end do
       end select
-
-!
-!     Perform h/p-Adaption if it's a sliding mesh
-!     ------------------------------------------
-
-         if (present(sliding) .and. present(slidingMInt) .and. present(scale) .and. present(slidingDir)) then 
-         if (sliding) then 
-
-            xrot=self % x 
-            self % x = 0.0_RP 
-            self % normal = 0.0_RP
-            self % GradXi   = 0.0_RP
-            self % GradEta  = 0.0_RP
-            self % GradZeta = 0.0_RP
-
-            if (slidingDir == 2) then
-               do l = 0, Nelf(2) ; do j = 0, Nf(2) ; do i = 0, Nf(1)
-                  self % x (:,i,j) = self % x (:,i,j) + slidingMInt(j,l) * xrot (:,i,l)
-                  self % normal (:,i,j) = self % normal (:,i,j) + slidingMInt(j,l) * dSRot (:,i,l)
-                  self % GradXi (:,i,j) = self % GradXi (:,i,j) + slidingMInt(j,l) * GradXiRot (:,i,l)
-                  self % GradEta (:,i,j) = self % GradEta (:,i,j) + slidingMInt(j,l) * GradEtaRot (:,i,l)
-                  self % GradZeta(:,i,j) = self % GradZeta(:,i,j) + slidingMInt(j,l) * GradZetaRot(:,i,l)
-               end do ; end do ; end do
-
-            else
-               do l = 0, Nelf(1) ; do j = 0, Nf(2) ; do i = 0, Nf(1)
-                  self % x (:,i,j) = self % x (:,i,j) + slidingMInt(i,l) * xrot (:,l,j)
-                  self % normal (:,i,j) = self % normal (:,i,j) + slidingMInt(i,l) * dSRot (:,l,j)
-                  self % GradXi (:,i,j) = self % GradXi (:,i,j) + slidingMInt(i,l) * GradXiRot (:,l,j)
-                  self % GradEta (:,i,j) = self % GradEta (:,i,j) + slidingMInt(i,l) * GradEtaRot (:,l,j)
-                  self % GradZeta(:,i,j) = self % GradZeta(:,i,j) + slidingMInt(i,l) * GradZetaRot(:,l,j)
-               end do ; end do ; end do
-            end if
-            self % GradXi=self % GradXi*scale
-            self % GradEta=self % GradEta *scale
-            self % GradZeta=self % GradZeta*scale
-         end if 
-      end if 
 
 !
 !     Compute

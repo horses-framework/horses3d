@@ -14,7 +14,6 @@ MODULE ExplicitMethods
    use DGSEMClass, only: ComputeTimeDerivative_f
    use ParticlesClass
    use PhysicsStorage, only: CTD_IGNORE_MODE
-   use SlidingMeshProcedures
    IMPLICIT NONE
 
    private
@@ -698,10 +697,6 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
       REAL(KIND=RP), DIMENSION(3) :: a = (/0.0_RP       , -5.0_RP /9.0_RP , -153.0_RP/128.0_RP/)
       REAL(KIND=RP), DIMENSION(3) :: b = (/0.0_RP       ,  1.0_RP /3.0_RP ,    3.0_RP/4.0_RP  /)
       REAL(KIND=RP), DIMENSION(3) :: c = (/1.0_RP/3.0_RP,  15.0_RP/16.0_RP,    8.0_RP/15.0_RP /)
-!     Stage-to-stage rotation fractions for the sliding mesh: the geometry must
-!     sit at angle theta(t + b(k)*dt) when stage k's QDot is evaluated, so after
-!     stage k it advances by (b(k+1)-b(k))*theta, and by (1-b(3))*theta at the end
-      REAL(KIND=RP), DIMENSION(3) :: auxiliar = (/1.0_RP/3.0_RP, (3.0_RP/4.0_RP-1.0_RP/3.0_RP) , 1.0_RP/4.0_RP /)
 
       INTEGER :: i, j, k, id
       logical :: updateQLowRK
@@ -779,14 +774,6 @@ SUBROUTINE TakeMixedRKStep( mesh, particles, t, deltaT, ComputeTimeDerivative , 
 #endif
                   end do ! id
 !$omp end parallel do
-!
-!           Advance the sliding region to the next stage position
-!           -----------------------------------------------------
-            if ( mesh % SlidingMesh % active .and. mesh % slidingflux ) then
-               call AdvanceSlidingMesh( mesh, mesh % numBFacePoints, mesh % nodeType, .FALSE.,&
-                                        angle = mesh % SlidingMesh % theta * auxiliar(k) )
-               mesh % slidingflux = .true.
-            end if
 
                end do ! k
 
