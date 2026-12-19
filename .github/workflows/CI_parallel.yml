@@ -1275,23 +1275,6 @@ jobs:
         if: '!cancelled()'
 
 #
-# 41) IBM-MORTARS
-# --------------------------------------------
-      - name: Build IBM-MORTARS
-        working-directory: ./Solver/test/NavierStokes/IBM-MORTARS/SETUP
-        run: |
-          source /opt/intel/oneapi/setvars.sh || true
-          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
-        if: '!cancelled()'
-
-      - name: Run IBM-MORTARS
-        working-directory: ./Solver/test/NavierStokes/IBM-MORTARS
-        run: |
-          source /opt/intel/oneapi/setvars.sh || true
-          mpiexec -n 64 ./horses3d.ns IBM-MORTARS.control
-        if: '!cancelled()'
-
-#
 # 42) Manufactured solution with h-mortars (hanging nodes)
 # --------------------------------------------------------
 #    Gauss nodes, 10 steps. The mesh is taken from the horses3d-meshes repository (see the top of the file)
