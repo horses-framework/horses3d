@@ -12,6 +12,7 @@ MODULE Read_SpecMesh
       use PhysicsStorage
       use FileReadingUtilities      , only: getFileName
       use Utilities, only: UnusedUnit, toLower
+      use SlidingMeshProcedures
       implicit none
 
       private
@@ -346,6 +347,7 @@ MODULE Read_SpecMesh
 
          call self % ExportBoundaryMesh (trim(fileName))
 
+         self % numBFacePoints=numBFacePoints 
 
       END SUBROUTINE ConstructMesh_FromSpecMeshFile_
 !

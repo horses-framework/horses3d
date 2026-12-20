@@ -26,6 +26,7 @@ MODULE HexMeshClass
       use PartitionedMeshClass            , only: mpi_partition
       use InterpolationMatrices           , only: Tset, TsetM
       use IBMClass
+      use SlidingMeshClass
 #if defined(NAVIERSTOKES)
       use WallDistance
 #endif
@@ -110,6 +111,7 @@ MODULE HexMeshClass
          type(SolutionStorage_t)                   :: storage              ! Here the solution and its derivative are stored
          type(Node)   , dimension(:), allocatable  :: nodes
          type(Face)   , dimension(:), allocatable  :: faces
+         type(Face)   , dimension(:), allocatable  :: mortar_faces         !Mortars for sliding meshes, 4:1 mortars are embeded in faces
          type(Element), dimension(:), allocatable  :: elements
          type(MPI_FacesSet_t)                      :: MPIfaces
          type(IBM_type)                            :: IBM
@@ -136,6 +138,9 @@ MODULE HexMeshClass
          logical                                   :: nonconforming= .FALSE. 
          integer                                   :: nMasterMortars 
          integer                                   :: nSlaveFaces 
+         logical                                   :: slidingflux= .FALSE.
+         integer                                   :: numBFacePoints
+         type(SlidingMesh)                         :: SlidingMesh
 
          contains
             procedure :: destruct                      => HexMesh_Destruct
@@ -1513,6 +1518,7 @@ slavecoord:             DO l = 1, 4
 
             if (compute_element) then
                fIDs = self % elements(eID) % faceIDs
+               if (.not.self % slidingMesh % active) then 
                   if (.not.self%nonconforming) then
                      call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
                                                                         self % faces(fIDs(1)),&
@@ -1531,6 +1537,16 @@ slavecoord:             DO l = 1, 4
                                                                         fL=self % faces(fIDs(6)),&
                                                                         faces=self % faces )   
                   end if 
+               else 
+                  call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                     fFR=self % faces(fIDs(1)),&
+                                                                     fBK=self % faces(fIDs(2)),&
+                                                                     fBOT=self % faces(fIDs(3)),&
+                                                                     fR=self % faces(fIDs(4)),&
+                                                                     fT=self % faces(fIDs(5)),&
+                                                                     fL=self % faces(fIDs(6)),&
+                                                                     faces=self % mortar_faces )  
+               end if 
             endif
          end do
 !$omp end do
@@ -1549,6 +1565,7 @@ slavecoord:             DO l = 1, 4
 
                    if (compute_element) then
                       fIDs = self % elements(eID) % faceIDs
+                      if (.not.self % slidingMesh % active) then
                          if (.not.self%nonconforming) then
                             call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
                                                                                self % faces(fIDs(1)),&
@@ -1567,6 +1584,16 @@ slavecoord:             DO l = 1, 4
                                                                                fL=self % faces(fIDs(6)),&
                                                                                faces=self % faces )
                          end if
+                      else
+                         call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                            fFR=self % faces(fIDs(1)),&
+                                                                            fBK=self % faces(fIDs(2)),&
+                                                                            fBOT=self % faces(fIDs(3)),&
+                                                                            fR=self % faces(fIDs(4)),&
+                                                                            fT=self % faces(fIDs(5)),&
+                                                                            fL=self % faces(fIDs(6)),&
+                                                                            faces=self % mortar_faces )
+                      end if
                    endif
                 end do
 !$omp end do
@@ -1580,6 +1607,7 @@ slavecoord:             DO l = 1, 4
 
             if (compute_element) then
                fIDs = self % elements(eID) % faceIDs
+               if (.not.self % slidingMesh % active) then 
                   if (.not.self%nonconforming) then
                      call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
                                                                         self % faces(fIDs(1)),&
@@ -1598,6 +1626,16 @@ slavecoord:             DO l = 1, 4
                                                                         fL=self % faces(fIDs(6)),&
                                                                         faces=self % faces )
                   end if
+               else 
+                  call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                     fFR=self % faces(fIDs(1)),&
+                                                                     fBK=self % faces(fIDs(2)),&
+                                                                     fBOT=self % faces(fIDs(3)),&
+                                                                     fR=self % faces(fIDs(4)),&
+                                                                     fT=self % faces(fIDs(5)),&
+                                                                     fL=self % faces(fIDs(6)),&
+                                                                     faces=self % mortar_faces )
+               end if
             endif
          end do
 !$omp end do
@@ -1646,6 +1684,7 @@ subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level, Depth_)
          do eID = 1, size(self % elements)
                               
          fIDs = self % elements(eID) % faceIDs
+         if (.not.self % slidingMesh % active) then 
             if (.not.self%nonconforming) then 
                call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
                                                                fFR=self % faces(fIDs(1)),&
@@ -1664,6 +1703,16 @@ subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level, Depth_)
                                                                fL=self % faces(fIDs(6)),&
                                                                faces=self % faces )
             end if 
+         else 
+            call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
+                                                               fFR=self % faces(fIDs(1)),&
+                                                               fBK=self % faces(fIDs(2)),&
+                                                               fBOT=self % faces(fIDs(3)),&
+                                                               fR=self % faces(fIDs(4)),&
+                                                               fT=self % faces(fIDs(5)),&
+                                                               fL=self % faces(fIDs(6)),&
+                                                               faces=self % mortar_faces )
+         end if 
          end do
 !$omp end do
       end if
@@ -3656,7 +3705,7 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                  call f % LinkWithElements(NelL, NelR, nodes)
                  end if 
                
-              case (1) 
+              case (1, 3) 
              
                  associate(eL => self % elements(f % elementIDs(1)))
 !
@@ -3666,6 +3715,14 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                  NelR = NelL
    
                  end associate
+                  if (NelL(1)==-1 .or. NelL(2)==-1) then 
+                     if (f%MortarType == MORTAR_SLIDING) then 
+                        associate(eL => self % elements(f % elementIDs(2)))
+                           NelL = eL % Nxyz(axisMap(:, f % elementSide(2)))
+                           NelR = NelL
+                        end associate 
+                     end if 
+                  end if 
                  call f % LinkWithElements(NelL, NelR, nodes)   
 
               end select  
@@ -4128,7 +4185,7 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                      deallocate(faceCL)
                   end if
                end if 
-               if (f % MortarType == MORTAR_BIG) then 
+               if (f % MortarType == MORTAR_BIG .OR. f % MortarType == MORTAR_SLIDING) then 
                   if (f % elementIDs(1) > 0) then
                      thisSide = 1
                   else
@@ -4387,7 +4444,7 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                                   minval(self % elements(f % elementIDs(2)) % geom % jacobian)) &
                         / maxval(f % geom % jacobian)
 
-               elseif(f % MortarType == MORTAR_BIG) then 
+               elseif(f % MortarType == MORTAR_BIG .or. f % MortarType == MORTAR_SLIDING) then 
                   if (f % elementIDs(1) > 0) then
                      thisSide = 1
                   else
@@ -6879,6 +6936,7 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
 !$omp do schedule(runtime) private(fIDs)
          do eID = 1, size(self % elements)
             fIDs = self % elements(eID) % faceIDs
+            if (.not.self % slidingMesh % active) then
                if (.not.self%nonconforming) then
                   call self % elements(eID) % ProlongBaseSolutionToFaces(nEqn, &
                                                                      self % faces(fIDs(1)),&
@@ -6897,6 +6955,16 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
                                                                      fL=self % faces(fIDs(6)),&
                                                                      faces=self % faces )
                end if
+            else
+               call self % elements(eID) % ProlongBaseSolutionToFaces(nEqn, &
+                                                                  fFR=self % faces(fIDs(1)),&
+                                                                  fBK=self % faces(fIDs(2)),&
+                                                                  fBOT=self % faces(fIDs(3)),&
+                                                                  fR=self % faces(fIDs(4)),&
+                                                                  fT=self % faces(fIDs(5)),&
+                                                                  fL=self % faces(fIDs(6)),&
+                                                                  faces=self % mortar_faces )
+            end if
          end do
 !$omp end do
 
@@ -7158,6 +7226,18 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
             allocate(fe % geom % dWall(0:fe % Nf(1), 0:fe % Nf(2)))
             if( self% IBM% active ) then
                fe % geom % dWall = huge(1.0_RP)
+               if (fe%MortarType == MORTAR_SLIDING) then 
+                  if(.not. allocated(self%mortar_faces(fe%mortar(1))%geom%dwall)) then 
+                     allocate(self%mortar_faces(fe%mortar(1))% geom % dWall(0:fe % Nf(1), 0:fe % Nf(2)))
+                     self%mortar_faces(fe%mortar(1))%geom%dwall=fe % geom % dWall
+                  end if 
+                  if (size(fe%mortar)==2) then 
+                  if(.not. allocated(self%mortar_faces(fe%mortar(2))%geom%dwall)) then 
+                     allocate(self%mortar_faces(fe%mortar(2))% geom % dWall(0:fe % Nf(1), 0:fe % Nf(2)))
+                     self%mortar_faces(fe%mortar(2))%geom%dwall=fe % geom % dWall
+                  end if 
+                  end if 
+               end if 
             endif
             
             if( .not. self% IBM% active ) then
@@ -7174,6 +7254,18 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
                   fe % geom % dWall(i,j) = sqrt(minimumDistance)
 
                 end do                ; end do
+                if (fe%MortarType == MORTAR_SLIDING) then 
+                  if(.not. allocated(self%mortar_faces(fe%mortar(1))%geom%dwall)) then 
+                     allocate(self%mortar_faces(fe%mortar(1))%geom%dWall(0:fe % Nf(1), 0:fe % Nf(2)))
+                     self%mortar_faces(fe%mortar(1))%geom%dwall=fe % geom % dWall
+                  end if 
+                  if (size(fe%mortar)==2) then 
+                  if(.not. allocated(self%mortar_faces(fe%mortar(2))%geom%dwall)) then 
+                     allocate(self%mortar_faces(fe%mortar(2))%geom%dWall(0:fe % Nf(1), 0:fe % Nf(2)))
+                     self%mortar_faces(fe%mortar(2))%geom%dwall=fe % geom % dWall
+                  end if 
+               end if 
+               end if 
             end if
             
             end associate
@@ -7305,6 +7397,7 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
       character(len=LINE_LENGTH) :: time_int
       character(len=LINE_LENGTH) :: mg_smoother
       real(kind=RP), dimension(:,:,:),     pointer :: Qff
+      integer :: slotRef, slotSz
       !-----------------------------------------------------------
 
       if ( present(Face_Storage) ) then
@@ -7377,6 +7470,29 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
          end do
       end if
 
+      if (self % slidingMesh % active) then
+         ! Mortar storage is allocated once, but a slot that is empty now can
+         ! receive a mortar later, after the rotor has turned. Empty slots are
+         ! therefore sized like a used one (same order on the whole interface).
+         slotRef = 0
+         do fID = 1, size(self % mortar_faces)
+            if (maxval(self % mortar_faces(fID) % elementIDs) > 0) then
+               slotRef = fID
+               exit
+            end if
+         end do
+
+         do fID = 1, size(self % mortar_faces)
+            slotSz = fID
+            if (maxval(self % mortar_faces(fID) % elementIDs) <= 0) slotSz = slotRef
+            if (slotSz == 0) cycle
+            associate ( f => self % mortar_faces(fID), g => self % mortar_faces(slotSz) )
+                  call f % storage(1) % Construct(NDIM, g % Nf, g % NelLeft , computeGradients, .FALSE., FaceComputeQdot, Mortar=.TRUE.)
+                  call f % storage(2) % Construct(NDIM, g % Nf, g % NelRight, computeGradients, .FALSE., FaceComputeQdot, Mortar=.TRUE.)
+            end associate
+         end do
+      end if
+      
 !     Point element storage
 !     ---------------------
       DO eID = 1, SIZE(self % elements)

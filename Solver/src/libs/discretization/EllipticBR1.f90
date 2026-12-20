@@ -11,6 +11,7 @@ module EllipticBR1
    use EllipticDiscretizationClass
    use FluidData
    use BoundaryConditions, only: BCs
+   use SlidingMPIMortars
    implicit none
 !
 !
@@ -174,6 +175,7 @@ module EllipticBR1
          use RotaryFaceRotations
          use PhysicsStorage
          use Physics
+         use SlidingMPIMortars
          implicit none
          class(BassiRebay1_t), intent(in) :: self
          integer,              intent(in) :: nEqn, nGradEqn
@@ -223,6 +225,14 @@ module EllipticBR1
 				if (present(element_mask)) compute_element = face_mask(fID)
 				
 				if (compute_element) then
+				   if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then
+                  associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
+                     unStar=0.0_RP
+                  end associate
+                  associate(unStar=>mesh% faces(fID)%storage(2)%unStar)
+                     unStar=0.0_RP
+                  end associate
+               end if
                if (mesh % faces(fID) % MortarType == MORTAR_BIG) then
                   associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                      unStar=0.0_RP
@@ -273,6 +283,7 @@ module EllipticBR1
 	!              Prolong gradients
 	!              -----------------
 				   fIDs = e % faceIDs
+				   if (.not.mesh%SlidingMesh%active) then
                   if (.not.mesh%nonconforming) then
                      call e % ProlongGradientsToFaces(nGradEqn, mesh % faces(fIDs(1)),&
                                                    mesh % faces(fIDs(2)),&
@@ -289,6 +300,16 @@ module EllipticBR1
                                                    mesh % faces(fIDs(6)),&
                                                    faces=mesh % faces)
                   end if
+               else
+                  call e %  ProlongGradientsToFaces(nGradEqn, &
+                                                fFR=mesh % faces(fIDs(1)),&
+                                                fBK=mesh % faces(fIDs(2)),&
+                                                fBOT=mesh % faces(fIDs(3)),&
+                                                fR=mesh % faces(fIDs(4)),&
+                                                fT=mesh % faces(fIDs(5)),&
+                                                fL=mesh % faces(fIDs(6)),&
+                                                faces=mesh % mortar_faces )
+               end if
 
 				   end associate
 				endif
@@ -307,6 +328,14 @@ module EllipticBR1
 !$omp do schedule(runtime) private(fID, m)
              do iFace = 1, mesh % MLRK % depth(Depth) % n(locLevel,ML_F_MPI)
                 fID = mesh % MLRK % depth(Depth) % fID_MPI(iFace)
+                if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then
+               associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
+                  unStar=0.0_RP
+               end associate
+               associate(unStar=>mesh% faces(fID)%storage(2)%unStar)
+                  unStar=0.0_RP
+               end associate
+            end if
                 if (mesh% faces(fID)%MortarType == MORTAR_BIG) then
                associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                   unStar=0.0_RP
@@ -379,6 +408,14 @@ module EllipticBR1
 				if (present(element_mask)) compute_element = face_mask(fID)
 				
 				if (compute_element) then
+				   if (mesh % faces(fID) % MortarType == MORTAR_SLIDING) then 
+                  associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
+                     unStar=0.0_RP
+                  end associate
+                  associate(unStar=>mesh% faces(fID)%storage(2)%unStar)
+                     unStar=0.0_RP
+                  end associate 
+               end if 
                if (mesh % faces(fID) % MortarType == MORTAR_BIG) then 
                   associate(unStar=>mesh% faces(fID)%storage(1)%unStar)
                      unStar=0.0_RP
@@ -398,6 +435,41 @@ module EllipticBR1
 				endif
 			 end do
 !$omp end do nowait
+
+      if (mesh%SlidingMesh%active) then 
+!$omp do schedule(runtime) private(fID)
+         do iFace = 1, size(mesh % mortar_faces)
+            if (mesh % mortar_faces(iFace) % elementIDs(1) <= 0) cycle   ! empty slot or reduced record
+            mesh % mortar_faces(iFace) % storage(1) % unStar = 0.0_RP
+            mesh % mortar_faces(iFace) % storage(2) % unStar = 0.0_RP
+         end do
+!$omp end do        
+      end if 
+
+      if (mesh%SlidingMesh%active) then 
+!$omp single
+         do iFace = 1, size(mesh % mortar_faces)
+            associate(f => mesh % mortar_faces(iFace))
+            if (f % elementIDs(1) <= 0) cycle          ! empty slot or reduced record: the owner is elsewhere
+            if (f % Mortar(2) > 0) then
+               call BR1_ComputeElementInterfaceAverage(self=self, masterFace1=mesh % faces(f % Mortar(1)), &
+                        masterFace2=mesh % faces(f % Mortar(2)), &
+                        nEqn=nEqn, nGradEqn=nGradEqn, GetGradients=GetGradients, f=f, sliding=.true.)
+            else
+               ! Rotor on another rank: its gradient flux is kept for the exchange
+               call BR1_ComputeElementInterfaceAverage(self=self, masterFace1=mesh % faces(f % Mortar(1)), &
+                        nEqn=nEqn, nGradEqn=nGradEqn, GetGradients=GetGradients, f=f, sliding=.true.)
+            end if
+            end associate
+         end do 
+#ifdef _HAS_MPI_
+         if (mesh % SlidingMesh % active) then
+            call SlidingUpdateMPIMortarGradFlux(mesh, nGradEqn)
+            call SlidingGatherMPIMortarGradFlux(mesh, nGradEqn, 1)
+         end if
+#endif
+!$omp end single     
+      end if
 
 
 !$omp do schedule(runtime) private(fID)
@@ -430,6 +502,7 @@ module EllipticBR1
 !              Prolong gradients
 !              -----------------
 				   fIDs = e % faceIDs
+				   if (.not.mesh%SlidingMesh%active) then 
                   if (.not.mesh%nonconforming) then 
                      call e % ProlongGradientsToFaces(nGradEqn, mesh % faces(fIDs(1)),&
                                                    mesh % faces(fIDs(2)),&
@@ -446,6 +519,16 @@ module EllipticBR1
                                                    mesh % faces(fIDs(6)),&
                                                    faces=mesh % faces)
                   end if 
+               else 
+                  call e %  ProlongGradientsToFaces(nGradEqn, &
+                                                fFR=mesh % faces(fIDs(1)),&
+                                                fBK=mesh % faces(fIDs(2)),&
+                                                fBOT=mesh % faces(fIDs(3)),&
+                                                fR=mesh % faces(fIDs(4)),&
+                                                fT=mesh % faces(fIDs(5)),&
+                                                fL=mesh % faces(fIDs(6)),&
+                                                faces=mesh % mortar_faces )
+               end if
 
 				   end associate
 				endif
@@ -504,7 +587,16 @@ module EllipticBR1
 	!           Prolong gradients
 	!           -----------------
 				fIDs = e % faceIDs
-				if ( .not.mesh % nonconforming ) then
+				if (mesh % SlidingMesh % active) then
+               call e % ProlongGradientsToFaces(nGradEqn, &
+                                                fFR=mesh % faces(fIDs(1)),&
+                                                fBK=mesh % faces(fIDs(2)),&
+                                                fBOT=mesh % faces(fIDs(3)),&
+                                                fR=mesh % faces(fIDs(4)),&
+                                                fT=mesh % faces(fIDs(5)),&
+                                                fL=mesh % faces(fIDs(6)),&
+                                                faces=mesh % mortar_faces )
+				else if ( .not.mesh % nonconforming ) then
                call e % ProlongGradientsToFaces(nGradEqn, mesh % faces(fIDs(1)),&
                                                 mesh % faces(fIDs(2)),&
                                                 mesh % faces(fIDs(3)),&
@@ -739,7 +831,7 @@ module EllipticBR1
 
       end subroutine BR1_GradientFaceLoop
 !
-      subroutine BR1_ComputeElementInterfaceAverage(self, f, nEqn, nGradEqn, GetGradients,masterFace1)
+      subroutine BR1_ComputeElementInterfaceAverage(self, f, nEqn, nGradEqn, GetGradients,masterFace1, masterFace2, sliding)
          use Physics  
          use ElementClass
          use FaceClass
@@ -754,6 +846,8 @@ module EllipticBR1
          integer,    intent(in)           :: nEqn, nGradEqn
          procedure(GetGradientValues_f)   :: GetGradients
          type(Face), optional             :: masterFace1
+         type(Face), optional             :: masterFace2
+         logical, optional                :: sliding 
 !
 !        ---------------
 !        Local variables
@@ -793,6 +887,7 @@ module EllipticBR1
             uStar_n(:,IZ,i,j) = uStar * f % geom % normal(IZ,i,j)
            end do               ; end do
          
+         if (.not.present(sliding)) then 
             if (f % MortarType == MORTAR_NONE) then 
             Sidearray = (/1,2/)
             call f % ProjectGradientFluxToElements(nGradEqn, uStar_n,Sidearray,1)
@@ -803,6 +898,17 @@ module EllipticBR1
                Sidearray = (/0,2/)
                call f % ProjectGradientFluxToElements(nGradEqn, uStar_n,Sidearray,1)
             end if 
+         else 
+            Sidearray = (/1,0/)
+            call masterFace1 % ProjectMortarGradientFluxToElements(nEqn=nGradEqn, slaveFace=f, Hflux=uStar_n,whichElements=Sidearray,factor=1, sliding=sliding) 
+            Sidearray = (/2,0/)
+            if (present(masterFace2)) then
+               call masterFace2 % ProjectMortarGradientFluxToElements(nEqn=nGradEqn, slaveFace=f, Hflux=uStar_n,whichElements=Sidearray,factor=1,sliding=sliding) 
+            else
+!              Rotor on another rank: keep its gradient flux for the exchange
+               f % storage(2) % unStar(1:nGradEqn,1:NDIM,:,:) = uStar_n
+            end if
+         end if 
          
       end subroutine BR1_ComputeElementInterfaceAverage   
 
