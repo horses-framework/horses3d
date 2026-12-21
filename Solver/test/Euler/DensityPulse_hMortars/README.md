@@ -220,7 +220,7 @@ smallest spatial error, so the lower orders are even less affected.
 
 ## 6. CI cases
 
-Three short regression cases with Gauss nodes: 10 steps of $\Delta t = 10^{-6}$ from the initial condition. The
+Short regression cases with Gauss nodes: 10 steps of $\Delta t = 10^{-6}$ from the initial condition. The
 reference is the density L2 error, selected in `UserDefinedFinalize` when `iter == 10` by the polynomial order,
 and checked with a relative tolerance of $10^{-6}$. Any other run has no reference and skips the check.
 
@@ -234,6 +234,10 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
 | `DensityPulse_hMortars_p1.control` | 1 | Run DensityPulse_hMortars p=1 | `CI_sequential 2.yml` (HDF5 jobs) | 6.5458743000003736e-07 |
 | `DensityPulse_hMortars_p3.control` | 3 | Run DensityPulse_hMortars p=3 | `CI_parallel.yml`, 4 ranks | 2.7691002400110950e-10 |
 | `DensityPulse_hMortars_p313.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) | `CI_parallel.yml`, 4 ranks | 2.7691001820625669e-10 |
+| `DensityPulse_hMortars_p3_rotated.control` | 3 | Run DensityPulse_hMortars p=3 rotated small elements | `CI_parallel.yml`, 4 ranks | same as $N = 3$ |
+| `DensityPulse_hMortars_p313_rotated.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) rotated small elements | `CI_parallel.yml`, 4 ranks | same as $(3,1,3)$ |
+| `DensityPulse_hMortars_p1_mlrk3_unsupported.control` | 1 | Run DensityPulse_hMortars ML-RK3 (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
+| `DensityPulse_hMortars_p1_numjac_unsupported.control` | 1 | Run DensityPulse_hMortars numerical Jacobian (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 
 - **The anisotropic case** puts order 1 in $z$ (`Polynomial order j = 1`, see section 1), so the $y$-normal mortar
   faces have orders $(3,1)$. The pulse does not depend on $z$, so its error matches the isotropic $N = 3$ case
@@ -241,6 +245,16 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
 - **How the references were obtained:** `srun_ci_references.sh` on the cluster (gcc 11.2, OpenMPI 4.1.6),
   with the same rank counts as the CI. A local sequential run (gfortran 15) gave the $N = 1$ value to
   $2\cdot 10^{-14}$ relative.
+
+- **Rotated small elements:** `rotate_slave_elements.py` (needs `h5py` and `numpy`) writes
+  `MESH/BAND_mesh_rotated.h5`, in which the local numbering of every small element (an element with a slave
+  mortar side) is rotated by 90 degrees about its local $\eta$ axis. The geometry is unchanged, so the
+  references of the $N = 3$ and $(3,1,3)$ cases apply (the rotation keeps the order 1 in $\eta$), but the small
+  mortar faces are rotated with respect to the big faces and the small element side is not the opposite local
+  side of the big one. This checks the slave side lookup, the small face rotation and geometry, and the MPI
+  rotation data.
+- **Unsupported features:** ML-RK3 and the numerical Jacobian are not available with h-mortars yet: these cases
+  check that the run stops with a clear message.
 
 ## 7. How to run
 

@@ -1,0 +1,80 @@
+!
+! Navier-Stokes manufactured solution on a non-conforming mesh with hanging nodes (2:1 h-mortars).
+! CI case: polynomial order 2, Gauss nodes, 10 steps, with constant artificial viscosity (shock-capturing
+! with the 'ones' sensor). Run in serial and in parallel: both must give the reference error, which checks
+! the MPI exchange of the artificial viscosity fluxes across small mortar faces.
+! The mesh is taken from the horses3d-meshes repository:
+!     horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5  ->  MESH/BAND_mesh.h5
+!
+Flow equations        = "NS"
+mesh file name        = "MESH/BAND_mesh.h5"
+periodic relative tolerance = .true.
+
+Polynomial order      = 2
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/hMortars_MMS_p2_shockcapturing.hsol"
+restart file name     = "RESULTS/hMortars_MMS_p2_shockcapturing.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+final time            = 1.0
+dt = 1e-4
+Number of time steps  = 10
+Output Interval       = 10
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+mach number           = 0.3
+Reynolds number       = 1600.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = roe
+
+!----------------------- Shock-capturing (constant artificial viscosity everywhere):-
+Enable shock-capturing = .true.
+Shock sensor           = ones
+Sensor variable        = rho
+Sensor lower limit     = 0.25
+Sensor higher limit    = 0.75
+Shock first method     = Non-filtered
+Shock second method    = Non-filtered
+Shock viscous flux 1   = Physical
+Shock viscous flux 2   = Physical
+Shock update strategy  = constant
+Shock mu 1             = 1.0e-1
+Shock alpha 1          = 1.0e-1
+Shock mu 2             = 1.0e-1
+Shock alpha 2          = 1.0e-1
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end

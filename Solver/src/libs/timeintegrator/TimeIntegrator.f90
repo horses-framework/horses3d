@@ -272,6 +272,15 @@ SUBROUTINE constructTimeIntegrator(self,controlVariables, sem, initial_iter, ini
          errorMessage(STD_OUT)
          error stop
 #endif
+!        The ML-RK3 time derivative (TimeDerivative_ComputeQDotMLRK and the BR1
+!        MLRK gradients) does not handle mortar faces yet
+         if ( sem % mesh % nonconforming ) then
+            if ( MPI_Process % isRoot ) then
+               write(STD_OUT,'(A)') "Error: 'multi level rk3' is not available for non-conforming meshes " // &
+                                    "(h-mortars). Use another explicit method."
+            end if
+            error stop "ML-RK3 is not available for non-conforming (h-mortar) meshes"
+         end if
          if ( controlVariables % ContainsKey("cfl cut-off") ) then
                self % ML_CFL_CutOff = controlVariables % doublePrecisionValueForKey("cfl cut-off")
                self % ML_CFL_CutOff = min(max(self % ML_CFL_CutOff,0.0001_RP),10.0_RP)

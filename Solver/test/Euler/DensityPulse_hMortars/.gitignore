@@ -2,3 +2,7 @@
 MESH/BAND_mesh.h5
 # Generated with horses3d-meshes/cartesian-box/generate_cartesian_box_mesh.py 41 40 1 (see README)
 MESH/cartesian_box_41_40_1.msh
+# Generated with rotate_slave_elements.py (see README)
+MESH/BAND_mesh_rotated.h5
+mlrk3.log
+numjac.log

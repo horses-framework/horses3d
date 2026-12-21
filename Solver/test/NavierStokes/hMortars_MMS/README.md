@@ -138,7 +138,7 @@ section 5.5).
 
 ## 6. CI cases
 
-Three short regression cases with Gauss nodes: 10 steps of $\Delta t = 10^{-4}$ from the initial condition. The
+Short regression cases with Gauss nodes: 10 steps of $\Delta t = 10^{-4}$ from the initial condition. The
 references are the five L2 errors, selected in `UserDefinedFinalize` when `iter == 10` by the polynomial order,
 and each is checked with a relative tolerance of $10^{-8}$. Any other run has no reference and skips the check.
 
@@ -147,8 +147,13 @@ and each is checked with a relative tolerance of $10^{-8}$. Any other run has no
 | `hMortars_MMS_p1.control` | 1 | Run hMortars_MMS p=1 | `CI_sequential 2.yml` (HDF5 jobs) | 5.9537706353415723e-04 | 1.6640150009274192e-02 |
 | `hMortars_MMS_p3.control` | 3 | Run hMortars_MMS p=3 | `CI_parallel.yml`, 4 ranks | 3.5635774910569831e-07 | 9.9673538342462228e-06 |
 | `hMortars_MMS_p313.control` | $(3,1,3)$ | Run hMortars_MMS p=(3,1,3) | `CI_parallel.yml`, 4 ranks | 3.5635774910704584e-07 | 9.9673538345949344e-06 |
+| `hMortars_MMS_p2_shockcapturing.control` | 2 | Run hMortars_MMS p=2 shock-capturing (serial and parallel) | `CI_parallel.yml`, 1 and 4 ranks | 3.3448543826139647e-05 | 1.1811641877604632e-03 |
 
 The momentum references are in `SETUP/ProblemFile.f90`.
+
+- **The shock-capturing case** adds a constant artificial viscosity everywhere (`Shock sensor = ones`, physical
+  fluxes, $\mu = \alpha = 0.1$). Its reference is a serial run; the same values must come out of the 4-rank run,
+  which exchanges the artificial viscosity fluxes across mortar faces on partition boundaries.
 
 - **The anisotropic case** puts order 1 in $z$ (`Polynomial order j = 1`), so the $y$-normal mortar faces have orders
   $(3,1)$. The solution does not depend on $z$, so all five errors match the $N = 3$ case to $4\cdot 10^{-12}$ relative.
