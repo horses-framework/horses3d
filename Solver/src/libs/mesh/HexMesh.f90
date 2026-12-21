@@ -3916,7 +3916,13 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
 !           ------------------------------
             associate(f => self % faces(fID))
             f % faceType = HMESH_MPI
-            f % rotation = partition % mpiface_rotation(bFace)
+!
+!           A big mortar face appears once per remote small face, and the
+!           rotation sent with each entry is that of the small face with respect
+!           to the big one: it belongs to the small face, not to the big face,
+!           whose (left) element is always oriented.
+!
+            if (f % MortarType /= MORTAR_BIG) f % rotation = partition % mpiface_rotation(bFace)
 
             f % elementIDs(eSide) = eID
 
