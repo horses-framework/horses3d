@@ -431,7 +431,7 @@ MODULE HexMeshClass
 !     Local variables
 !     ---------------
 !
-      INTEGER                 :: eID, eIDM, faceNumber, faceNumberM
+      INTEGER                 :: eID, eIDM, eIDMloc, faceNumber, faceNumberM
       INTEGER                 :: faceID
       INTEGER                 :: nodeIDs(8), faceNodeIDs(4), j, i, k, l
       INTEGER                 :: MnodeIDs(8), MfaceNodeIDs(4)
@@ -638,20 +638,36 @@ MODULE HexMeshClass
                      RETURN
                   END IF
 !
-!                 Opposite face index on the neighbour element
+!                 Face index on the small (slave) element: the slave side of eIDM
+!                 whose master element is eID. Do not assume that both elements
+!                 share the same local orientation (opposite local face index):
+!                 HOPR meshes do not guarantee it.
 !
-                  if (faceNumber==1) faceNumberM=2
-                  if (faceNumber==2) faceNumberM=1
-                  if (faceNumber==3) faceNumberM=5
-                  if (faceNumber==4) faceNumberM=6
-                  if (faceNumber==5) faceNumberM=3
-                  if (faceNumber==6) faceNumberM=4
-
                   IF (present(globalToLocalElementID)) then
-                     MnodeIDs = self % elements(globalToLocalElementID(eIDM)) % nodeIDs
+                     eIDMloc = globalToLocalElementID(eIDM)
                   ELSE
-                     MnodeIDs = self % elements(eIDM) % nodeIDs
+                     eIDMloc = eIDM
                   END IF
+
+                  faceNumberM = 0
+                  DO k = 1, 6
+                     IF (self % elements(eIDMloc) % MortarFaces(k) >= 2) THEN
+                        IF (HorsesMortars(3,(eIDMloc*6)-5+k-1) == self % elements(eID) % globID) THEN
+                           faceNumberM = k
+                           EXIT
+                        END IF
+                     END IF
+                  END DO
+
+                  IF (faceNumberM == 0) THEN
+                     call table % Destruct
+                     PRINT *, "Mortar error: slave side not found for element ", eIDM, " (master element ", &
+                              self % elements(eID) % globID, ")"
+                     success = .FALSE.
+                     RETURN
+                  END IF
+
+                  MnodeIDs = self % elements(eIDMloc) % nodeIDs
 
                   DO j = 1, 4
                      MfaceNodeIDs(j) = MnodeIDs(localFaceNode(j,faceNumberM))
