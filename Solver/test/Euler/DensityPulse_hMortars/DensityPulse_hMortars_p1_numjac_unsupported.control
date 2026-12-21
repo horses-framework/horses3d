@@ -1,0 +1,77 @@
+!
+! Density pulse advected through a non-conforming mesh with hanging nodes (2:1 h-mortars).
+! CI case: the numerical Jacobian is not available with h-mortars: the run must stop with a clear error.
+! The mesh is taken from the horses3d-meshes repository:
+!     horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5  ->  MESH/BAND_mesh.h5
+!
+Flow equations        = "Euler"
+mesh file name        = "MESH/BAND_mesh.h5"
+periodic relative tolerance = .true.
+
+Polynomial order      = 1
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/DensityPulse_hMortars_p1_numjac_unsupported.hsol"
+restart file name     = "RESULTS/DensityPulse_hMortars_p1_numjac_unsupported.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+final time            = 6.0
+dt = 1e-6
+Number of time steps  = 10
+Output Interval       = 10
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+#cfl                   = 0.3
+#dcfl                  = 0.3
+mach number           = 0.5
+Reynolds number       = 0.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = roe
+
+time integration      = implicit
+bdf order             = 1
+linear solver         = "matrix-free gmres"
+preconditioner        = "Block-Jacobi"
+jacobian by convergence = .true.
+compute jacobian every = 10
+
+#define jacobian
+   type = 1 !numerical
+   print info = .true.
+   preallocate = .false.
+#end
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
