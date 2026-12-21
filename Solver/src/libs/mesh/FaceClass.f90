@@ -2041,6 +2041,8 @@
       case (4)
          MIntXi  = TsetM(f % NfLeft(1), f % Nf(1), 2, 1) % T
          MIntEta = TsetM(f % NfLeft(2), f % Nf(2), 2, 1) % T
+      case default
+         error stop 'GetMortarMInt: Mortarpos of a small mortar face must be 1, 2, 3 or 4'
       end select
 
    end subroutine GetMortarMInt
@@ -2066,6 +2068,8 @@
       case (4)
          MoutXi  = TsetM(f % Nf(1), f % NfLeft(1), 2, 2) % T
          MoutEta = TsetM(f % Nf(2), f % NfLeft(2), 2, 2) % T
+      case default
+         error stop 'GetMortarMout: Mortarpos of a small mortar face must be 1, 2, 3 or 4'
       end select
 
    end subroutine GetMortarMout

@@ -953,6 +953,11 @@ subroutine ConstructMeshPartition_FromHDF5File_( self, fileName, nodes, Nx, Ny, 
                      masterFaceCGNS = masterFaceCGNS + 1
                   end do
 
+                  if (.not. masterFaceFound) then
+                     write(STD_OUT,'(A,I0,A,I0)') 'ERROR: the big mortar face of the slave side of element ', GlobeID, &
+                                                 ' was not found in its master element ', masterElemGlobalID
+                     error stop 'HOPR mesh: mortar master face not found'
+                  end if
                   self % elements(l) % MortarFaces(HsideMap2(k)) = 20 + self % elements(l) % MortarFaces(HsideMap2(k))
                end if 
 
