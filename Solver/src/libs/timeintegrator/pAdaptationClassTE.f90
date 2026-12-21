@@ -143,6 +143,14 @@ module pAdaptationClassTE
          this % Constructed = .FALSE.
          return
       end if
+!
+!     p-adaptation uses the element connectivity (one neighbour per side) and
+!     reconstructs the faces' polynomial orders: neither handles h-mortars yet
+!
+      if (mesh % nonconforming) then
+         write(STD_OUT,'(A)') "Error: p-adaptation is not available for non-conforming meshes (h-mortars)."
+         error stop "p-adaptation is not available for non-conforming (h-mortar) meshes"
+      end if
       
       nelem = NumOfElemsFromMeshFile( controlVariables % stringValueForKey("mesh file name", requestedLength = LINE_LENGTH) )  ! THIS DOES NOT WORK IN PARALLEL!!!
 !

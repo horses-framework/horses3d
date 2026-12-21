@@ -462,6 +462,7 @@
       logical,       intent(in), optional       :: sliding
 
       integer       :: i, j, l, m, ii, jj
+      logical       :: prolongQdot
 
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
@@ -498,6 +499,26 @@
             end do ; end do ; end do
 
          end associate
+!
+!        Time derivative (e.g. FW-H surfaces), as in AdaptSolutionToFace
+!
+         prolongQdot = .false.
+         if (present(computeQdot) .and. present(QdotE)) prolongQdot = computeQdot
+         if (prolongQdot) prolongQdot = associated(fma % storage(1) % Qdot)
+         if (prolongQdot) then
+            associate(Qdotf => fma % storage(1) % Qdot)
+               Qdotf = 0.0_RP
+
+               tmp = 0.0_RP
+               do l = 0, fma % NfLeft(2) ; do i = 0, fma % Nf(1) ; do m = 0, fma % NfLeft(1)
+                  tmp(:,i,l) = tmp(:,i,l) + MIntXi(i,m) * QdotE(:,m,l)
+               end do ; end do ; end do
+
+               do j = 0, fma % Nf(2) ; do i = 0, fma % Nf(1) ; do l = 0, fma % NfLeft(2)
+                  Qdotf(:,i,j) = Qdotf(:,i,j) + MIntEta(j,l) * tmp(:,i,l)
+               end do ; end do ; end do
+            end associate
+         end if
 
       else !sliding mortars
          if (side==1) then
@@ -1551,13 +1572,19 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_Interpolatebig2small(self, nEqn, fma, grad)
+   subroutine Face_Interpolatebig2small(self, nEqn, fma, grad, avisc)
+!
+!     Interpolates the big face data received through MPI in storage(1) of a
+!     small mortar face (Q, or U_x/U_y/U_z with grad = 1/2/3, or the artificial
+!     viscosity flux with avisc = .true.) to the small face points
+!
       use MappedGeometryClass
       implicit none
       CLASS(Face),   intent(inout)              :: self
       integer,       intent(in)                 :: nEqn
       type(Face), intent(inout)                 ::fma
       integer, optional                         :: grad
+      logical, optional                         :: avisc
 
 #ifdef _HAS_MPI_
 
@@ -1571,6 +1598,25 @@
       real(kind=RP) :: tmp(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
 
       call GetMortarMInt(fma, MIntXi, MIntEta)
+
+      if (present(avisc)) then
+         if (avisc) then
+            associate(AVf => fma % storage(1) % AviscFlux)
+               Qfm=AVf(1:nEqn,:,:)
+               AVf(1:nEqn,:,:)=0.0_RP
+
+               tmp = 0.0_RP
+               do l = 0, fma % NfLeft(2) ; do i = 0, fma % Nf(1) ; do m = 0, fma % NfLeft(1)
+                  tmp(:,i,l) = tmp(:,i,l) + MIntXi(i,m) * Qfm(:,m,l)
+               end do ; end do ; end do
+
+               do j = 0, fma % Nf(2) ; do i = 0, fma % Nf(1) ; do l = 0, fma % NfLeft(2)
+                  AVf(1:nEqn,i,j) = AVf(1:nEqn,i,j) + MIntEta(j,l) * tmp(:,i,l)
+               end do ; end do ; end do
+            end associate
+            return
+         end if
+      end if
       
       if (present(grad)) then 
          select case(grad)
@@ -2280,6 +2326,8 @@
       case (4)
          MIntXi  = TsetM(f % NfLeft(1), f % Nf(1), 2, 1) % T
          MIntEta = TsetM(f % NfLeft(2), f % Nf(2), 2, 1) % T
+      case default
+         error stop 'GetMortarMInt: Mortarpos of a small mortar face must be 1, 2, 3 or 4'
       end select
 
    end subroutine GetMortarMInt
@@ -2305,6 +2353,8 @@
       case (4)
          MoutXi  = TsetM(f % Nf(1), f % NfLeft(1), 2, 2) % T
          MoutEta = TsetM(f % Nf(2), f % NfLeft(2), 2, 2) % T
+      case default
+         error stop 'GetMortarMout: Mortarpos of a small mortar face must be 1, 2, 3 or 4'
       end select
 
    end subroutine GetMortarMout

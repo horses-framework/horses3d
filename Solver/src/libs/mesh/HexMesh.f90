@@ -436,7 +436,7 @@ MODULE HexMeshClass
 !     Local variables
 !     ---------------
 !
-      INTEGER                 :: eID, eIDM, faceNumber, faceNumberM
+      INTEGER                 :: eID, eIDM, eIDMloc, faceNumber, faceNumberM
       INTEGER                 :: faceID
       INTEGER                 :: nodeIDs(8), faceNodeIDs(4), j, i, k, l
       INTEGER                 :: MnodeIDs(8), MfaceNodeIDs(4)
@@ -643,20 +643,36 @@ MODULE HexMeshClass
                      RETURN
                   END IF
 !
-!                 Opposite face index on the neighbour element
+!                 Face index on the small (slave) element: the slave side of eIDM
+!                 whose master element is eID. Do not assume that both elements
+!                 share the same local orientation (opposite local face index):
+!                 HOPR meshes do not guarantee it.
 !
-                  if (faceNumber==1) faceNumberM=2
-                  if (faceNumber==2) faceNumberM=1
-                  if (faceNumber==3) faceNumberM=5
-                  if (faceNumber==4) faceNumberM=6
-                  if (faceNumber==5) faceNumberM=3
-                  if (faceNumber==6) faceNumberM=4
-
                   IF (present(globalToLocalElementID)) then
-                     MnodeIDs = self % elements(globalToLocalElementID(eIDM)) % nodeIDs
+                     eIDMloc = globalToLocalElementID(eIDM)
                   ELSE
-                     MnodeIDs = self % elements(eIDM) % nodeIDs
+                     eIDMloc = eIDM
                   END IF
+
+                  faceNumberM = 0
+                  DO k = 1, 6
+                     IF (self % elements(eIDMloc) % MortarFaces(k) >= 2) THEN
+                        IF (HorsesMortars(3,(eIDMloc*6)-5+k-1) == self % elements(eID) % globID) THEN
+                           faceNumberM = k
+                           EXIT
+                        END IF
+                     END IF
+                  END DO
+
+                  IF (faceNumberM == 0) THEN
+                     call table % Destruct
+                     PRINT *, "Mortar error: slave side not found for element ", eIDM, " (master element ", &
+                              self % elements(eID) % globID, ")"
+                     success = .FALSE.
+                     RETURN
+                  END IF
+
+                  MnodeIDs = self % elements(eIDMloc) % nodeIDs
 
                   DO j = 1, 4
                      MfaceNodeIDs(j) = MnodeIDs(localFaceNode(j,faceNumberM))
@@ -698,15 +714,20 @@ MODULE HexMeshClass
 !              Fix small-face rotations (and ordering if needed)
 !              -------------------------------------------------
 !
-               if (present(HorsesMortars) .and. all(self % faces(mID) % Mortar /= 0)) then
+!              Small faces owned by another process (Mortar(l) == 0) take their
+!              rotation from the partition data (UpdateFacesWithPartition).
+!
+               if (present(HorsesMortars) .and. any(self % faces(mID) % Mortar /= 0)) then
                   rotations=0
                   do l=1,4 
-                     small(l)=self%faces(self % faces(mID)% Mortar(l))
+                     if (self % faces(mID) % Mortar(l) /= 0) small(l)=self%faces(self % faces(mID)% Mortar(l))
                   end do 
             
-                  call GetSmallFacesRotation(self % faces(mID), small, self % nodes, rotations,change_pos)
+                  call GetSmallFacesRotation(self % faces(mID), small, self % nodes, rotations, change_pos, &
+                                             isLocal = (self % faces(mID) % Mortar /= 0))
 
                   do l=1,4
+                     if (self % faces(mID) % Mortar(l) == 0) cycle
                      if (rotations(l) < 0) error stop "4:1 mortar: no rotation found for a small face"
                      self%faces(self % faces(mID)% Mortar(l))% rotation = rotations(l)
                   end do
@@ -2704,6 +2725,11 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                      self % MPIfaces % faces(domain) % AviscfluxRecv(counter:counter+nEqn-1)
                   counter = counter + nEqn
                end do               ; end do
+!
+!              Small mortar face: the big face values must be interpolated to
+!              the small face points, as done for the solution and gradients
+!
+               if (f % MortarType == MORTAR_SMALL4) call f % Interpolatebig2small(nEqn, f, avisc=.true.)
                end associate
             end do
          end do
@@ -3822,6 +3848,20 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                   fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                   associate( fc => self % faces(fID) )
+!
+!                 The MPI mortar exchange packs the big face data with the small face
+!                 orders (Nf) on both sides (and the big face side assumes that the
+!                 remote small elements have its own orders): p-nonconforming mortars
+!                 across partitions are not supported yet
+!
+                  if (fc % MortarType == MORTAR_SMALL4) then
+                     if (any(fc % NfLeft /= fc % NfRight)) then
+                        write(STD_OUT,'(A,I0,A,2I3,A,2I3)') "Error: MPI mortar face ", fID, &
+                              " has different polynomial orders on the big side (", fc % NfLeft, &
+                              ") and on the small side (", fc % NfRight
+                        error stop "p-nonconforming h-mortars across MPI partitions are not supported"
+                     end if
+                  end if
                   MPI_NDOFS(domain) = MPI_NDOFS(domain) + product(fc % Nf + 1)
                   if (fc % MortarType == MORTAR_BIG .OR. fc % MortarType == MORTAR_SMALL4) then 
                         MPI_MNDOFS(domain) = MPI_MNDOFS(domain) + product(fc % Nf + 1)
@@ -3947,7 +3987,13 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
 !           ------------------------------
             associate(f => self % faces(fID))
             f % faceType = HMESH_MPI
-            f % rotation = partition % mpiface_rotation(bFace)
+!
+!           A big mortar face appears once per remote small face, and the
+!           rotation sent with each entry is that of the small face with respect
+!           to the big one: it belongs to the small face, not to the big face,
+!           whose (left) element is always oriented.
+!
+            if (f % MortarType /= MORTAR_BIG) f % rotation = partition % mpiface_rotation(bFace)
 
             f % elementIDs(eSide) = eID
 
@@ -4364,16 +4410,19 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                case (0, 1)
                associate(eL => self % elements(f % elementIDs(1)))
 
-               call f % geom % construct(f % Nf, f % NelLeft, f % NfLeft, eL % Nxyz, &
+               call f % geom % construct(f % Nf, f % NfLeft, f % NelLeft, eL % Nxyz, &
                                          eL % geom, eL % hexMap, f % elementSide(1), &
                                          f % projectionType(1), 1, 0 )
                end associate
                case (2) 
                associate(eR => self % elements(f % elementIDs(2)))
   
-               call f % geom % construct(f % Nf, f % NelRight, f % NfRight, eR % Nxyz, &
+!              Small mortar faces are built from the small (right) element, as in
+!              the conforming case: pass (Nelf, Nel) in the right order and the
+!              face rotation of the small element with respect to the big face.
+               call f % geom % construct(f % Nf, f % NfRight, f % NelRight, eR % Nxyz, &
                                          eR % geom, eR % hexMap, f % elementSide(2), &
-                                         f % projectionType(2), 2, 0 )
+                                         f % projectionType(2), 2, f % rotation )
                end associate
                end select 
             else 
@@ -9012,186 +9061,107 @@ call elementMPIList % destruct
 
    end function intersect
 
-   subroutine GetSmallFacesRotation(bigFace, smallFaces, nodes, rotations, change_pos)
+   subroutine GetSmallFacesRotation(bigFace, smallFaces, nodes, rotations, change_pos, isLocal)
       !---------------------------------------------------------
-      ! Computes the rotation of each small face relative to the
-      ! big face (4:1 non-conforming), by:
-      !   1. Splitting the big face into 4 virtual small faces
-      !      using midpoints and center
-      !   2. Matching each real small face to a virtual face
-      !   3. Computing the rotation (0..7) via the HORSES3D
-      !      faceRotation convention
+      ! Rotation (0..7) of the small faces of a 4:1 mortar with
+      ! respect to the big face.
+      !
+      ! Each corner is tagged with its quadrant around the face
+      ! centre, along two axes of the big face:
+      ! quad = 2*(d1 > 0) + (d2 > 0).
+      ! Only signs are used, so no tolerance is needed.
+      !
+      ! The quarter of a small face (Mortarpos) is the quadrant
+      ! of its centre, and its rotation is
+      ! faceRotation(BIGQUAD, tags of its corners).
+      ! Small faces on another MPI process are skipped.
       !---------------------------------------------------------
       implicit none
       type(Face), intent(inout)  :: bigFace
-      type(Face), intent(inout)  :: smallFaces(4)
-      type(Node), intent(in)  :: nodes(:)
-      integer,    intent(out) :: rotations(4)
-      Logical,    intent(inout) :: change_pos
+      type(Face), intent(in)     :: smallFaces(4)
+      type(Node), intent(in)     :: nodes(:)
+      integer,    intent(out)    :: rotations(4)
+      logical,    intent(inout)  :: change_pos
+      logical,    intent(in), optional :: isLocal(4)
 
-      real(kind=RP), parameter :: TOL = 1.0e-10_RP
+      ! Corner tags of a quarter of the big face: (-,-), (+,-), (+,+), (-,+)
+      integer, parameter :: BIGQUAD(4) = [0, 2, 3, 1]
+      ! Quarter (Mortarpos) from the quadrant of the small face centre
+      integer, parameter :: POS_FROM_QUAD(0:3) = [1, 3, 2, 4]
 
-      ! Big face corners
-      real(kind=RP) :: xc(3,4)
+      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3)
+      real(kind=RP) :: xs(3,4), xcS(3)
+      integer       :: quad(4), pos, i, k, s
+      logical       :: local(4)
 
-      ! Midpoints and center
-      real(kind=RP) :: xmid(3,4)
-      real(kind=RP) :: xcenter(3)
+      local = .true.
+      if (present(isLocal)) local = isLocal
 
-      ! 4 virtual small faces — dim1=xyz, dim2=corner, dim3=face
-      real(kind=RP) :: xvirt(3,4,4)
-
-      ! For comparison
-      real(kind=RP) :: xsmall(3,4)
-      real(kind=RP) :: xsmall4(3,4,4)
-
-      integer       :: i, j, k, s, s_match
-      logical       :: match
-
-      integer, dimension(4), parameter :: NEXTNODE = (/2,3,4,1/)
-
-      ! Get physical coordinates of the big face corner
+      ! Big face corners, centre and in-plane axes
       do i = 1, 4
-         xc(:,i) = nodes(bigFace%nodeIDs(i))%x
+         xc(:,i) = nodes(bigFace % nodeIDs(i)) % x
       end do
+      xcB = 0.25_RP * sum(xc, dim=2)
+      t1  = (xc(:,2) - xc(:,1)) + (xc(:,3) - xc(:,4))   ! along corner 1 -> 2
+      t2  = (xc(:,4) - xc(:,1)) + (xc(:,3) - xc(:,2))   ! along corner 1 -> 4
 
-      xmid(:,1) = 0.5_RP * (xc(:,1) + xc(:,2))
-      xmid(:,2) = 0.5_RP * (xc(:,2) + xc(:,3))
-      xmid(:,3) = 0.5_RP * (xc(:,3) + xc(:,4))
-      xmid(:,4) = 0.5_RP * (xc(:,1) + xc(:,4))
-      xcenter   = 0.25_RP * (xc(:,1) + xc(:,2) + xc(:,3) + xc(:,4))
+      ! Sanity check: the big face corners must give exactly BIGQUAD
+      if (any(CornerQuadrants(xc, xcB) /= BIGQUAD)) then
+         error stop "GetSmallFacesRotation: degenerate big mortar face"
+      end if
 
-      ! Virtual face 1 : bottom-left (shares xc(1))
-      xvirt(:,1,1) = xc(:,1)    
-      xvirt(:,2,1) = xmid(:,1)  
-      xvirt(:,3,1) = xcenter    
-      xvirt(:,4,1) = xmid(:,4) 
-      
-      ! Virtual face 2 : bottom-right (shares xc(2))
-      xvirt(:,1,2) = xmid(:,1)  
-      xvirt(:,2,2) = xc(:,2)    
-      xvirt(:,3,2) = xmid(:,2)  
-      xvirt(:,4,2) = xcenter    
-      
-      ! Virtual face 3 : top-left (shares xc(4))
-      xvirt(:,1,3) = xmid(:,4)  
-      xvirt(:,2,3) = xcenter    
-      xvirt(:,3,3) = xmid(:,3)  
-      xvirt(:,4,3) = xc(:,4)    
-      
-      ! Virtual face 4 : top-right (shares xc(3))
-      xvirt(:,1,4) = xcenter    
-      xvirt(:,2,4) = xmid(:,2)  
-      xvirt(:,3,4) = xc(:,3)   
-      xvirt(:,4,4) = xmid(:,3) 
-
-      ! -------------------------------------------------------
-      ! For each small face, find the matching virtual face
-      ! and compute its rotation
-      ! -------------------------------------------------------
-      rotations = -1
+      rotations  = -1
+      change_pos = .FALSE.
 
       do s = 1, 4
 
-         do i = 1, 4
-            xsmall(:,i) = nodes(smallFaces(s)%nodeIDs(i))%x
-         end do
-         xsmall4(:,:,s) = xsmall(:,:)
-
-         ! Find which virtual face matches this small face
-         do k = 1, 4
-            match = .false.
-            do i = 1, 4
-               if ( abs(xvirt(1,1,k)-xsmall(1,i)) < TOL .and. &
-                    abs(xvirt(2,1,k)-xsmall(2,i)) < TOL .and. &
-                    abs(xvirt(3,1,k)-xsmall(3,i)) < TOL ) then
-                  match = .true.
-                  exit
-               end if
-            end do
-            if (.not. match) cycle
-
-            ! Find j : position of virtual corner 1 in xsmall
-            do j = 1, 4
-               if ( abs(xvirt(1,1,k)-xsmall(1,j)) < TOL .and. &
-                    abs(xvirt(2,1,k)-xsmall(2,j)) < TOL .and. &
-                    abs(xvirt(3,1,k)-xsmall(3,j)) < TOL ) exit
-            end do
-
-            ! Check orientation using corner 2
-            if ( abs(xvirt(1,2,k)-xsmall(1,NEXTNODE(j))) < TOL .and. &
-                 abs(xvirt(2,2,k)-xsmall(2,NEXTNODE(j))) < TOL .and. &
-                 abs(xvirt(3,2,k)-xsmall(3,NEXTNODE(j))) < TOL ) then
-               rotations(s) = j - 1
-            else
-               rotations(s) = j + 3
-            end if
-
-            exit
-         end do
-
-         if (rotations(s) < 0) then
-            write(*,'(A,I2)') 'GetSmallFacesRotation: no rotation found for small face ', s
-         end if
-
-      end do
-
-      ! -------------------------------------------------------
-      ! Check mortar position consistency.
-      ! For each Mortarpos k (1..4), find the small face whose
-      ! Mortarpos == k, then verify that its corners match the
-      ! virtual face k geometrically.
-      ! -------------------------------------------------------
-      change_pos = .FALSE.
-
-      do k = 1, 4
-
-         ! Find the small face whose Mortarpos == k
-         s_match = -1
-         do s = 1, 4
-            if (smallFaces(s)%Mortarpos == k) then
-               s_match = s
-               exit
-            end if
-         end do
-
-         if (s_match < 0) then
-            write(*,'(A,I2,A)') '=== WARNING: no small face has Mortarpos = ', k, ' ==='
-            change_pos = .TRUE.
+         if (.not. local(s)) then
+            rotations(s) = 0
             cycle
          end if
 
-         ! Get corners of that small face
          do i = 1, 4
-            xsmall(:,i) = nodes(smallFaces(s_match)%nodeIDs(i))%x
+            xs(:,i) = nodes(smallFaces(s) % nodeIDs(i)) % x
          end do
+         xcS = 0.25_RP * sum(xs, dim=2)
 
-         ! Check corner by corner against virtual face k
-         match = .TRUE.
-         do i = 1, 4
-            if ( .not. ( abs(xvirt(1,i,k)-xsmall(1,i)) < TOL .and. &
-                         abs(xvirt(2,i,k)-xsmall(2,i)) < TOL .and. &
-                         abs(xvirt(3,i,k)-xsmall(3,i)) < TOL ) ) then
-               match = .FALSE.
-               exit
-            end if
-         end do
+         ! Quarter of the big face that holds this small face
+         pos = POS_FROM_QUAD( Quadrant(xcS - xcB) )
+         if (smallFaces(s) % Mortarpos /= pos) then
 
-         if (.not. match) then
-            change_pos = .TRUE.
-            write(*,'(A,I2,A,I2,A)') '=== MORTAR POSITION PROBLEM: small face s=', &
-                                      s_match, ' (Mortarpos=', k, ') does not match virtual face k ==='
-            write(*,'(A,I2,A)') '--- Virtual face ', k, ' corners ---'
-            do i = 1, 4
-               write(*,'(A,I2,A,3F20.15)') '  corner ', i, ' : ', xvirt(:,i,k)
-            end do
-            write(*,'(A,I2,A,I2,A)') '--- Small face s=', s_match, ' (Mortarpos=', k, ') corners ---'
-            do i = 1, 4
-               write(*,'(A,I2,A,3F20.15)') '  corner ', i, ' : ', xsmall(:,i)
-            end do
+            write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' has Mortarpos = ', smallFaces(s) % Mortarpos, &
+                                        ' but lies on quarter ', pos
+            error stop "4:1 mortar: Mortarpos does not match the position of the small face"
+            
          end if
 
+         ! Corner tags of the small face: the four quadrants must all appear
+         quad = CornerQuadrants(xs, xcS)
+         if (.not. all([(any(quad == k), k = 0, 3)])) then
+            write(STD_OUT,*) 'GetSmallFacesRotation: degenerate corner quadrants for small face ', s, ':', quad
+            cycle      ! rotations(s) = -1: the caller stops
+         end if
+
+         rotations(s) = faceRotation(BIGQUAD, quad)
+
       end do
+
+   contains
+
+      integer pure function Quadrant(d)
+         real(kind=RP), intent(in) :: d(3)
+         Quadrant = 2*merge(1, 0, dot_product(d, t1) > 0.0_RP) &
+                  +   merge(1, 0, dot_product(d, t2) > 0.0_RP)
+      end function Quadrant
+
+      pure function CornerQuadrants(x, xcen) result(q)
+         real(kind=RP), intent(in) :: x(3,4), xcen(3)
+         integer                   :: q(4)
+         integer                   :: c
+         do c = 1, 4
+            q(c) = Quadrant(x(:,c) - xcen)
+         end do
+      end function CornerQuadrants
 
    end subroutine GetSmallFacesRotation
 

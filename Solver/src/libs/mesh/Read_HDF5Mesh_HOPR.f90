@@ -446,7 +446,8 @@ contains
          self % numberOfFaces = numberOfFaces
          ALLOCATE( self % faces(self % numberOfFaces) )
          self % nonconforming = .TRUE.
-         CALL ConstructFaces( self, success, numberOfElements, HorsesMortars)    
+         CALL ConstructFaces( self, success, numberOfElements, HorsesMortars)
+         if (.not. success) error stop "ConstructFaces failed while building the non-conforming (mortar) faces"
          self % nMasterMortars = nMasterMortars
          self % nSlaveFaces    = nSlaveFaces
       end if 
@@ -953,6 +954,11 @@ subroutine ConstructMeshPartition_FromHDF5File_( self, fileName, nodes, Nx, Ny, 
                      masterFaceCGNS = masterFaceCGNS + 1
                   end do
 
+                  if (.not. masterFaceFound) then
+                     write(STD_OUT,'(A,I0,A,I0)') 'ERROR: the big mortar face of the slave side of element ', GlobeID, &
+                                                 ' was not found in its master element ', masterElemGlobalID
+                     error stop 'HOPR mesh: mortar master face not found'
+                  end if
                   self % elements(l) % MortarFaces(HsideMap2(k)) = 20 + self % elements(l) % MortarFaces(HsideMap2(k))
                end if 
 
@@ -974,7 +980,8 @@ subroutine ConstructMeshPartition_FromHDF5File_( self, fileName, nodes, Nx, Ny, 
          self % numberOfFaces = nUniqueFaces
          ALLOCATE( self % faces(nUniqueFaces) )
          self % nonconforming = .TRUE.
-         CALL ConstructFaces( self, success, numberOfAllElements, HorsesMortars, globalToLocalElementID)    
+         CALL ConstructFaces( self, success, numberOfAllElements, HorsesMortars, globalToLocalElementID)
+         if (.not. success) error stop "ConstructFaces failed while building the non-conforming (mortar) faces"
       end if 
 
 !
