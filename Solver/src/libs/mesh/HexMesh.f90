@@ -2676,6 +2676,11 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                      self % MPIfaces % faces(domain) % AviscfluxRecv(counter:counter+nEqn-1)
                   counter = counter + nEqn
                end do               ; end do
+!
+!              Small mortar face: the big face values must be interpolated to
+!              the small face points, as done for the solution and gradients
+!
+               if (f % MortarType == MORTAR_SMALL4) call f % Interpolatebig2small(nEqn, f, avisc=.true.)
                end associate
             end do
          end do
