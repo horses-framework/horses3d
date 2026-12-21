@@ -3791,6 +3791,20 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                   fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                   associate( fc => self % faces(fID) )
+!
+!                 The MPI mortar exchange packs the big face data with the small face
+!                 orders (Nf) on both sides (and the big face side assumes that the
+!                 remote small elements have its own orders): p-nonconforming mortars
+!                 across partitions are not supported yet
+!
+                  if (fc % MortarType == MORTAR_SMALL4) then
+                     if (any(fc % NfLeft /= fc % NfRight)) then
+                        write(STD_OUT,'(A,I0,A,2I3,A,2I3)') "Error: MPI mortar face ", fID, &
+                              " has different polynomial orders on the big side (", fc % NfLeft, &
+                              ") and on the small side (", fc % NfRight
+                        error stop "p-nonconforming h-mortars across MPI partitions are not supported"
+                     end if
+                  end if
                   MPI_NDOFS(domain) = MPI_NDOFS(domain) + product(fc % Nf + 1)
                   if (fc % MortarType == MORTAR_BIG .OR. fc % MortarType == MORTAR_SMALL4) then 
                         MPI_MNDOFS(domain) = MPI_MNDOFS(domain) + product(fc % Nf + 1)
