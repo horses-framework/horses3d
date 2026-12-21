@@ -27,6 +27,8 @@ jobs:
       id-token: write
       contents: read
 
+    name: build (${{ matrix.compiler }}, ${{ matrix.mode }}, ${{ matrix.comm }}, ${{ matrix.enable_threads }})
+
     # Define strategy matrix
     strategy:
       fail-fast: false
@@ -35,10 +37,12 @@ jobs:
         mode: ['RELEASE','DEBUG']
         comm: ['PARALLEL']
         enable_threads: ['NO']
-        hdf5: ['YES']
-        exclude:          
+        # HDF5 is only installed for gfortran in the GitHub actions
+        include:
+        - compiler: gfortran
+          hdf5: 'YES'
         - compiler: ifort
-          hdf5: 'YES'  
+          hdf5: 'NO'
 
     env:
       METIS_HOME:  /home/runner/work/horses3d/horses3d/metis-5.1.0/build/Linux-x86_64
@@ -483,7 +487,7 @@ jobs:
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
-        if: '!cancelled()'
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
       - name: Run DensityPulse_hMortars p=3
         working-directory: ./Solver/test/Euler/DensityPulse_hMortars
@@ -492,14 +496,59 @@ jobs:
           mkdir -p MESH
           ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
           mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p3.control
-        if: '!cancelled()'
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
       - name: Run DensityPulse_hMortars p=(3,1,3)
         working-directory: ./Solver/test/Euler/DensityPulse_hMortars
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p313.control
-        if: '!cancelled()'
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      # Same mesh, with the local axes of every small element rotated (same geometry, so the same
+      # reference errors): the small faces are rotated with respect to the big faces.
+      - name: Generate DensityPulse_hMortars rotated mesh
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq python3-h5py python3-numpy
+          python3 rotate_slave_elements.py MESH/BAND_mesh.h5 MESH/BAND_mesh_rotated.h5
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run DensityPulse_hMortars p=3 rotated small elements
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p3_rotated.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run DensityPulse_hMortars p=(3,1,3) rotated small elements
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p313_rotated.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      # Features that are not available with h-mortars yet: the run must stop with a clear message
+      - name: Run DensityPulse_hMortars ML-RK3 (must stop)
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          if mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p1_mlrk3_unsupported.control > mlrk3.log 2>&1; then
+            cat mlrk3.log; echo "ML-RK3 with h-mortars should have stopped"; exit 1
+          fi
+          grep -q "ML-RK3 is not available for non-conforming" mlrk3.log || { cat mlrk3.log; exit 1; }
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run DensityPulse_hMortars numerical Jacobian (must stop)
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          if mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p1_numjac_unsupported.control > numjac.log 2>&1; then
+            cat numjac.log; echo "The numerical Jacobian with h-mortars should have stopped"; exit 1
+          fi
+          grep -q "Numerical Jacobian is not available for non-conforming" numjac.log || { cat numjac.log; exit 1; }
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
 ########################################################################
 #######                         NAVIER-STOKES                   ########
@@ -1284,7 +1333,7 @@ jobs:
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
-        if: '!cancelled()'
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
       - name: Run hMortars_MMS p=3
         working-directory: ./Solver/test/NavierStokes/hMortars_MMS
@@ -1293,14 +1342,23 @@ jobs:
           mkdir -p MESH
           ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
           mpiexec -n 4 ./horses3d.ns hMortars_MMS_p3.control
-        if: '!cancelled()'
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
       - name: Run hMortars_MMS p=(3,1,3)
         working-directory: ./Solver/test/NavierStokes/hMortars_MMS
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           mpiexec -n 4 ./horses3d.ns hMortars_MMS_p313.control
-        if: '!cancelled()'
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      # Artificial viscosity across MPI mortar faces: serial and parallel runs must match the reference
+      - name: Run hMortars_MMS p=2 shock-capturing (serial and parallel)
+        working-directory: ./Solver/test/NavierStokes/hMortars_MMS
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 1 ./horses3d.ns hMortars_MMS_p2_shockcapturing.control
+          mpiexec -n 4 ./horses3d.ns hMortars_MMS_p2_shockcapturing.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 #
 # 43) Rotary periodic
 # ----------------
