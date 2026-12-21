@@ -1,0 +1,60 @@
+!
+! DensityPulse_Sliding verification study (see README.md): same mesh and dt, no sliding block (control)
+! Mesh: horses3d-meshes/circle-sliding/circle_sliding_z.py -> MESH/circle_sliding_z.msh
+!
+Flow equations        = "Euler"
+mesh file name        = "MESH/circle_sliding_z.msh"
+periodic relative tolerance = .true.
+
+Polynomial order      = 2
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/DensityPulse_Sliding_static_gauss_p2.hsol"
+restart file name     = "RESULTS/DensityPulse_Sliding_static_gauss_p2.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+time integration      = explicit
+explicit method       = RK3
+dt                    = 1.9761544035307293e-04
+final time            = 6
+Number of time steps  = 30362
+Output Interval       = 500
+Convergence tolerance = 1.d-20
+
+mach number           = 0.5
+Reynolds number       = 0.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = lax-friedrichs
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
