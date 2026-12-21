@@ -1341,13 +1341,19 @@
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !  
-   subroutine Face_Interpolatebig2small(self, nEqn, fma, grad)
+   subroutine Face_Interpolatebig2small(self, nEqn, fma, grad, avisc)
+!
+!     Interpolates the big face data received through MPI in storage(1) of a
+!     small mortar face (Q, or U_x/U_y/U_z with grad = 1/2/3, or the artificial
+!     viscosity flux with avisc = .true.) to the small face points
+!
       use MappedGeometryClass
       implicit none
       CLASS(Face),   intent(inout)              :: self
       integer,       intent(in)                 :: nEqn
       type(Face), intent(inout)                 ::fma
       integer, optional                         :: grad
+      logical, optional                         :: avisc
 
 #ifdef _HAS_MPI_
 
@@ -1361,6 +1367,25 @@
       real(kind=RP) :: tmp(1:nEqn, 0:fma%Nf(1), 0:fma%NfLeft(2))
 
       call GetMortarMInt(fma, MIntXi, MIntEta)
+
+      if (present(avisc)) then
+         if (avisc) then
+            associate(AVf => fma % storage(1) % AviscFlux)
+               Qfm=AVf(1:nEqn,:,:)
+               AVf(1:nEqn,:,:)=0.0_RP
+
+               tmp = 0.0_RP
+               do l = 0, fma % NfLeft(2) ; do i = 0, fma % Nf(1) ; do m = 0, fma % NfLeft(1)
+                  tmp(:,i,l) = tmp(:,i,l) + MIntXi(i,m) * Qfm(:,m,l)
+               end do ; end do ; end do
+
+               do j = 0, fma % Nf(2) ; do i = 0, fma % Nf(1) ; do l = 0, fma % NfLeft(2)
+                  AVf(1:nEqn,i,j) = AVf(1:nEqn,i,j) + MIntEta(j,l) * tmp(:,i,l)
+               end do ; end do ; end do
+            end associate
+            return
+         end if
+      end if
       
       if (present(grad)) then 
          select case(grad)
