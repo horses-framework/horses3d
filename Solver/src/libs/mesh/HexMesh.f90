@@ -8209,7 +8209,7 @@ call elementMPIList % destruct
       real (kind=RP)                , intent(in)      :: maxCFLInterf
 
       !-local variable-----------------------------------------
-      integer          :: eID, level, i, j, d, fID, nb, lev
+      integer          :: eID, level, i, j, d, fID, nb, lev, m
       integer          :: ierr                     ! Error for MPI calls
       real(kind=RP)    :: dtRatio, cfl
       real(kind=RP)    :: maxc, minc
@@ -8284,6 +8284,15 @@ call elementMPIList % destruct
                   nb = mesh % faces(fID) % elementIDs(1)
                   if ( nb .eq. eID ) nb = mesh % faces(fID) % elementIDs(2)
                   if ( nb .gt. 0 ) lev = max(lev, self % depthLevel(d-1,nb))    ! 0 (HMESH_NONE) on boundary faces
+               end if
+               ! A big mortar face holds no neighbour: the small elements are behind its small faces
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        lev = max(lev, self % depthLevel(d-1,nb))
+                     end if
+                  end do
                end if
             end do
             self % depthLevel(d,eID) = lev
@@ -8366,6 +8375,13 @@ call elementMPIList % destruct
          faceLevel(f) = 0
          if (e(1) > 0) faceLevel(f) = levels(e(1))
          if (e(2) > 0) faceLevel(f) = max(faceLevel(f), levels(e(2)))
+      end do
+      ! The small faces of a mortar are computed through the big face, so it must be in their lists
+      do f = 1, size(mesh % faces)
+         if (mesh % faces(f) % MortarType .ne. MORTAR_BIG) cycle
+         do k = 1, 4
+            if (mesh % faces(f) % Mortar(k) .ne. 0) faceLevel(f) = max(faceLevel(f), faceLevel(mesh % faces(f) % Mortar(k)))
+         end do
       end do
       call filterFaces([(f, f=1,size(mesh % faces))], faceLevel, lists % fID, lists % n(:,ML_F))
       call filterFaces(mesh % faces_interior, faceLevel, lists % fID_Interior, lists % n(:,ML_F_INTERIOR))
@@ -8478,7 +8494,7 @@ call elementMPIList % destruct
       integer              , intent(in)      :: level
       integer              , intent(inout)   :: counterOMP(self % nLevel, mesh % no_of_elements)
 
-      integer              :: eID, i, fID, nb
+      integer              :: eID, i, fID, nb, m
       logical              :: hasNeighbourAtLevel, haveRemote
       integer, allocatable :: levelOld(:)
 
@@ -8512,6 +8528,14 @@ call elementMPIList % destruct
                   if ( nb .gt. 0 ) then
                      if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
                   end if
+               end if
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
+                     end if
+                  end do
                end if
             end do
             if (hasNeighbourAtLevel) then
