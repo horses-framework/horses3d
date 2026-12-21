@@ -651,6 +651,7 @@ module SpatialDiscretization
          real(kind=RP) :: inv_flux(1:NCONS,0:f % Nf(1),0:f % Nf(2),2)
          real(kind=RP) :: visc_flux(1:NCONS)
          real(kind=RP) :: flux(1:NCONS,0:f % Nf(1),0:f % Nf(2))
+         real(kind=RP) :: fluxL(1:NCONS,0:f % Nf(1),0:f % Nf(2))
 !
 !        ---------------------------
 !        Artificial viscosity fluxes
@@ -700,8 +701,18 @@ module SpatialDiscretization
 !        ---------------------------
 !
          call f % ProjectFluxToElements(NCONS, flux, (/thisSide, HMESH_NONE/))
+!
+!        Small mortar face: the big (remote) element needs the flux of its own
+!        side (fL), as in computeElementInterfaceFlux. The acoustic Riemann
+!        solver is not conservative (fL /= fR), so the local flux cannot be used.
+!
          if (f % MortarType == MORTAR_SMALL4) then
-            call f % Interpolatesmall2big(NCONS, flux)
+            do j = 0, f % Nf(2)
+               do i = 0, f % Nf(1)
+                  fluxL(:,i,j) = ( inv_flux(:,i,j,1) - visc_flux) * f % geom % jacobian(i,j)
+               end do
+            end do
+            call f % Interpolatesmall2big(NCONS, fluxL)
          end if
 
       end subroutine ComputeMPIFaceFlux

@@ -67,6 +67,16 @@ contains
       integer              , intent(in)    :: nEqn
       type(FTValueDictionary)  , intent(in)  :: controlVariables
       !---------------------------------------------------
+
+!
+!     The neighbours are taken from the element connectivity, which holds a
+!     single neighbour per element side: with h-mortars the big element would
+!     only see one of its four small neighbours (wrong sparsity and colouring)
+!     ----------------------------------------------------------------------
+      if (mesh % nonconforming) then
+         write(STD_OUT,'(A)') "Error: the numerical Jacobian is not available for non-conforming meshes (h-mortars)."
+         error stop "Numerical Jacobian is not available for non-conforming (h-mortar) meshes"
+      end if
       
 !
 !     Construct parent

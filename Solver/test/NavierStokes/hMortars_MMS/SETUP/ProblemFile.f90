@@ -696,6 +696,11 @@ end module MMS
                   expectedError = [3.5635774910704584E-007_RP, 5.1608801644899741E-007_RP, &
                                     4.6486383907891186E-007_RP, 4.6113611833477200E-007_RP, &
                                     9.9673538345949344E-006_RP]
+               else if ( all(mesh % elements(1) % Nxyz == [2,2,2]) ) then ! hMortars_MMS_p2_shockcapturing.control
+                  ! Serial run (gcc 13.3, MPICH 4.2.0): the parallel runs must give the same values
+                  expectedError = [3.3448543826139647E-005_RP, 8.4447925530968396E-004_RP, &
+                                    7.4431403358035761E-004_RP, 5.9170767925252382E-004_RP, &
+                                    1.1811641877604632E-003_RP]
                end if
             end if
 
