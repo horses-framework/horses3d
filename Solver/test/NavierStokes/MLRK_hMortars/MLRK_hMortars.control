@@ -1,0 +1,69 @@
+!
+! MLRK through 2:1 h-mortars (hanging nodes) whose small elements lie at different levels. Navier-Stokes manufactured solution.
+! With 2 levels and this cut-off, some mortars have small elements at levels 1 and 2.
+! With MPI (at least 3 ranks) the custom partition of the ProblemFile splits every mortar over three ranks.
+! The mesh is taken from the horses3d-meshes repository:
+!     horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5  ->  MESH/BAND_mesh.h5
+!
+Flow equations        = "NS"
+mesh file name        = "MESH/BAND_mesh.h5"
+periodic relative tolerance = .true.
+
+Polynomial order      = 1
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/MLRK_hMortars.hsol"
+restart file name     = "RESULTS/MLRK_hMortars.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+final time            = 100.0
+dt                    = 1.0e-3
+Number of time steps  = 3
+Output Interval       = 10
+
+explicit method       = multi level rk3
+number of level       = 2
+cfl cut-off           = 0.395
+
+partitioning                = METIS
+partitioning regions policy = custom
+
+Convergence tolerance = 1.d-10
+
+mach number           = 0.3
+Reynolds number       = 100.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = roe
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
