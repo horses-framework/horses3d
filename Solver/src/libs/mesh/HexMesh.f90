@@ -8947,94 +8947,53 @@ call elementMPIList % destruct
 
    subroutine GetSmallFacesRotation(bigFace, smallFaces, nodes, rotations, change_pos, isLocal)
       !---------------------------------------------------------
-      ! Computes the rotation of each small face relative to the
-      ! big face (4:1 non-conforming), by:
-      !   1. Splitting the big face into 4 virtual small faces
-      !      using midpoints and center
-      !   2. Matching each real small face to the closest virtual
-      !      face (centroid distance)
-      !   3. Computing the rotation (0..7) via the HORSES3D
-      !      faceRotation convention, matching corners to the
-      !      closest virtual corners
-      ! Small faces with isLocal(s) = .false. (owned by another
-      ! MPI process) are skipped and keep rotations(s) = 0.
-      ! The matching tolerance is relative to the big face size.
+      ! Rotation (0..7) of the small faces of a 4:1 mortar with
+      ! respect to the big face.
+      !
+      ! Each corner is tagged with its quadrant around the face
+      ! centre, along two axes of the big face:
+      ! quad = 2*(d1 > 0) + (d2 > 0).
+      ! Only signs are used, so no tolerance is needed.
+      !
+      ! The quarter of a small face (Mortarpos) is the quadrant
+      ! of its centre, and its rotation is
+      ! faceRotation(BIGQUAD, tags of its corners).
+      ! Small faces on another MPI process are skipped.
       !---------------------------------------------------------
       implicit none
       type(Face), intent(inout)  :: bigFace
-      type(Face), intent(inout)  :: smallFaces(4)
-      type(Node), intent(in)  :: nodes(:)
-      integer,    intent(out) :: rotations(4)
-      Logical,    intent(inout) :: change_pos
+      type(Face), intent(in)     :: smallFaces(4)
+      type(Node), intent(in)     :: nodes(:)
+      integer,    intent(out)    :: rotations(4)
+      logical,    intent(inout)  :: change_pos
       logical,    intent(in), optional :: isLocal(4)
 
-      real(kind=RP), parameter :: RELTOL = 1.0e-6_RP
+      ! Corner tags of a quarter of the big face: (-,-), (+,-), (+,+), (-,+)
+      integer, parameter :: BIGQUAD(4) = [0, 2, 3, 1]
+      ! Quarter (Mortarpos) from the quadrant of the small face centre
+      integer, parameter :: POS_FROM_QUAD(0:3) = [1, 3, 2, 4]
 
-      ! Big face corners
-      real(kind=RP) :: xc(3,4)
-
-      ! Midpoints and center
-      real(kind=RP) :: xmid(3,4)
-      real(kind=RP) :: xcenter(3)
-
-      ! 4 virtual small faces — dim1=xyz, dim2=corner, dim3=face
-      real(kind=RP) :: xvirt(3,4,4)
-
-      ! For comparison
-      real(kind=RP) :: xsmall(3,4)
-      real(kind=RP) :: tol, d, dmin
+      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3)
+      real(kind=RP) :: xs(3,4), xcS(3)
+      integer       :: quad(4), pos, i, k, s
       logical       :: local(4)
-
-      integer       :: i, j, k, s
-
-      integer, dimension(4), parameter :: NEXTNODE = (/2,3,4,1/)
 
       local = .true.
       if (present(isLocal)) local = isLocal
 
-      ! Get physical coordinates of the big face corner
+      ! Big face corners, centre and in-plane axes
       do i = 1, 4
-         xc(:,i) = nodes(bigFace%nodeIDs(i))%x
+         xc(:,i) = nodes(bigFace % nodeIDs(i)) % x
       end do
+      xcB = 0.25_RP * sum(xc, dim=2)
+      t1  = (xc(:,2) - xc(:,1)) + (xc(:,3) - xc(:,4))   ! along corner 1 -> 2
+      t2  = (xc(:,4) - xc(:,1)) + (xc(:,3) - xc(:,2))   ! along corner 1 -> 4
 
-      xmid(:,1) = 0.5_RP * (xc(:,1) + xc(:,2))
-      xmid(:,2) = 0.5_RP * (xc(:,2) + xc(:,3))
-      xmid(:,3) = 0.5_RP * (xc(:,3) + xc(:,4))
-      xmid(:,4) = 0.5_RP * (xc(:,1) + xc(:,4))
-      xcenter   = 0.25_RP * (xc(:,1) + xc(:,2) + xc(:,3) + xc(:,4))
+      ! Sanity check: the big face corners must give exactly BIGQUAD
+      if (any(CornerQuadrants(xc, xcB) /= BIGQUAD)) then
+         error stop "GetSmallFacesRotation: degenerate big mortar face"
+      end if
 
-      ! Virtual face 1 : bottom-left (shares xc(1))
-      xvirt(:,1,1) = xc(:,1)    
-      xvirt(:,2,1) = xmid(:,1)  
-      xvirt(:,3,1) = xcenter    
-      xvirt(:,4,1) = xmid(:,4) 
-      
-      ! Virtual face 2 : bottom-right (shares xc(2))
-      xvirt(:,1,2) = xmid(:,1)  
-      xvirt(:,2,2) = xc(:,2)    
-      xvirt(:,3,2) = xmid(:,2)  
-      xvirt(:,4,2) = xcenter    
-      
-      ! Virtual face 3 : top-left (shares xc(4))
-      xvirt(:,1,3) = xmid(:,4)  
-      xvirt(:,2,3) = xcenter    
-      xvirt(:,3,3) = xmid(:,3)  
-      xvirt(:,4,3) = xc(:,4)    
-      
-      ! Virtual face 4 : top-right (shares xc(3))
-      xvirt(:,1,4) = xcenter    
-      xvirt(:,2,4) = xmid(:,2)  
-      xvirt(:,3,4) = xc(:,3)   
-      xvirt(:,4,4) = xmid(:,3) 
-
-      ! Absolute tolerance from the smallest big face edge
-      tol = RELTOL * min( norm2(xc(:,2)-xc(:,1)), norm2(xc(:,3)-xc(:,2)), &
-                          norm2(xc(:,4)-xc(:,3)), norm2(xc(:,1)-xc(:,4)) )
-
-      ! -------------------------------------------------------
-      ! For each small face, find the matching virtual face
-      ! and compute its rotation
-      ! -------------------------------------------------------
       rotations  = -1
       change_pos = .FALSE.
 
@@ -9046,48 +9005,47 @@ call elementMPIList % destruct
          end if
 
          do i = 1, 4
-            xsmall(:,i) = nodes(smallFaces(s)%nodeIDs(i))%x
+            xs(:,i) = nodes(smallFaces(s) % nodeIDs(i)) % x
          end do
+         xcS = 0.25_RP * sum(xs, dim=2)
 
-         ! Closest virtual face (centroid distance)
-         dmin = huge(1.0_RP)
-         k    = 0
-         do i = 1, 4
-            d = norm2( sum(xvirt(:,:,i),dim=2) - sum(xsmall,dim=2) ) * 0.25_RP
-            if (d < dmin) then
-               dmin = d
-               k    = i
-            end if
-         end do
-         if (dmin > tol) then
-            write(*,'(A,I2,A,ES12.4)') 'GetSmallFacesRotation: small face ', s, &
-                                       ' does not lie on the big face, centroid distance = ', dmin
-            cycle
+         ! Quarter of the big face that holds this small face
+         pos = POS_FROM_QUAD( Quadrant(xcS - xcB) )
+         if (smallFaces(s) % Mortarpos /= pos) then
+
+            write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' has Mortarpos = ', smallFaces(s) % Mortarpos, &
+                                        ' but lies on quarter ', pos
+            error stop "4:1 mortar: Mortarpos does not match the position of the small face"
+            
          end if
 
-         ! Mortarpos must be the virtual face that was found
-         if (smallFaces(s) % Mortarpos /= k) then
-            change_pos = .TRUE.
-            write(*,'(A,I2,A,I2,A,I2)') 'GetSmallFacesRotation: small face ', s, &
-                                        ' has Mortarpos = ', smallFaces(s) % Mortarpos, &
-                                        ' but lies on virtual face ', k
+         ! Corner tags of the small face: the four quadrants must all appear
+         quad = CornerQuadrants(xs, xcS)
+         if (.not. all([(any(quad == k), k = 0, 3)])) then
+            write(STD_OUT,*) 'GetSmallFacesRotation: degenerate corner quadrants for small face ', s, ':', quad
+            cycle      ! rotations(s) = -1: the caller stops
          end if
 
-         ! j : corner of the small face closest to virtual corner 1
-         j = minloc( [(norm2(xsmall(:,i)-xvirt(:,1,k)), i=1,4)], dim=1 )
-         if (norm2(xsmall(:,j)-xvirt(:,1,k)) > tol) then
-            write(*,'(A,I2)') 'GetSmallFacesRotation: no corner matches the first virtual corner for small face ', s
-            cycle
-         end if
-
-         ! Orientation from virtual corner 2
-         if ( norm2(xsmall(:,NEXTNODE(j))-xvirt(:,2,k)) <= tol ) then
-            rotations(s) = j - 1
-         else
-            rotations(s) = j + 3
-         end if
+         rotations(s) = faceRotation(BIGQUAD, quad)
 
       end do
+
+   contains
+
+      integer pure function Quadrant(d)
+         real(kind=RP), intent(in) :: d(3)
+         Quadrant = 2*merge(1, 0, dot_product(d, t1) > 0.0_RP) &
+                  +   merge(1, 0, dot_product(d, t2) > 0.0_RP)
+      end function Quadrant
+
+      pure function CornerQuadrants(x, xcen) result(q)
+         real(kind=RP), intent(in) :: x(3,4), xcen(3)
+         integer                   :: q(4)
+         integer                   :: c
+         do c = 1, 4
+            q(c) = Quadrant(x(:,c) - xcen)
+         end do
+      end function CornerQuadrants
 
    end subroutine GetSmallFacesRotation
 
