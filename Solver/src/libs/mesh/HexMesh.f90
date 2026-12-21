@@ -4323,16 +4323,19 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
                case (0, 1)
                associate(eL => self % elements(f % elementIDs(1)))
 
-               call f % geom % construct(f % Nf, f % NelLeft, f % NfLeft, eL % Nxyz, &
+               call f % geom % construct(f % Nf, f % NfLeft, f % NelLeft, eL % Nxyz, &
                                          eL % geom, eL % hexMap, f % elementSide(1), &
                                          f % projectionType(1), 1, 0 )
                end associate
                case (2) 
                associate(eR => self % elements(f % elementIDs(2)))
   
-               call f % geom % construct(f % Nf, f % NelRight, f % NfRight, eR % Nxyz, &
+!              Small mortar faces are built from the small (right) element, as in
+!              the conforming case: pass (Nelf, Nel) in the right order and the
+!              face rotation of the small element with respect to the big face.
+               call f % geom % construct(f % Nf, f % NfRight, f % NelRight, eR % Nxyz, &
                                          eR % geom, eR % hexMap, f % elementSide(2), &
-                                         f % projectionType(2), 2, 0 )
+                                         f % projectionType(2), 2, f % rotation )
                end associate
                end select 
             else 
