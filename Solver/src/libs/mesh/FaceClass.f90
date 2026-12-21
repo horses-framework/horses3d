@@ -449,6 +449,7 @@
       type(Face), intent(inout)                 :: fma
 
       integer       :: i, j, l, m
+      logical       :: prolongQdot
 
       real(kind=RP) :: MIntXi(0:fma%Nf(1), 0:fma%NfLeft(1))
       real(kind=RP) :: MIntEta(0:fma%Nf(2), 0:fma%NfLeft(2))
@@ -476,6 +477,26 @@
             end do ; end do ; end do
 
          end associate
+!
+!        Time derivative (e.g. FW-H surfaces), as in AdaptSolutionToFace
+!
+         prolongQdot = .false.
+         if (present(computeQdot) .and. present(QdotE)) prolongQdot = computeQdot
+         if (prolongQdot) prolongQdot = associated(fma % storage(1) % Qdot)
+         if (prolongQdot) then
+            associate(Qdotf => fma % storage(1) % Qdot)
+               Qdotf = 0.0_RP
+
+               tmp = 0.0_RP
+               do l = 0, fma % NfLeft(2) ; do i = 0, fma % Nf(1) ; do m = 0, fma % NfLeft(1)
+                  tmp(:,i,l) = tmp(:,i,l) + MIntXi(i,m) * QdotE(:,m,l)
+               end do ; end do ; end do
+
+               do j = 0, fma % Nf(2) ; do i = 0, fma % Nf(1) ; do l = 0, fma % NfLeft(2)
+                  Qdotf(:,i,j) = Qdotf(:,i,j) + MIntEta(j,l) * tmp(:,i,l)
+               end do ; end do ; end do
+            end associate
+         end if
 
    end subroutine Face_AdaptSolutionToMortarFace
 !
