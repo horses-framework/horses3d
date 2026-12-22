@@ -236,7 +236,6 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
 | `DensityPulse_hMortars_p313.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) | `CI_parallel.yml`, 4 ranks | 2.7691001820625669e-10 |
 | `DensityPulse_hMortars_p3_rotated.control` | 3 | Run DensityPulse_hMortars p=3 rotated small elements | `CI_parallel.yml`, 4 ranks | same as $N = 3$ |
 | `DensityPulse_hMortars_p313_rotated.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) rotated small elements | `CI_parallel.yml`, 4 ranks | same as $(3,1,3)$ |
-| `DensityPulse_hMortars_p1_mlrk3_unsupported.control` | 1 | Run DensityPulse_hMortars ML-RK3 (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 | `DensityPulse_hMortars_p1_numjac_unsupported.control` | 1 | Run DensityPulse_hMortars numerical Jacobian (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 
 - **The anisotropic case** puts order 1 in $z$ (`Polynomial order j = 1`, see section 1), so the $y$-normal mortar
@@ -253,8 +252,8 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
   mortar faces are rotated with respect to the big faces and the small element side is not the opposite local
   side of the big one. This checks the slave side lookup, the small face rotation and geometry, and the MPI
   rotation data.
-- **Unsupported features:** ML-RK3 and the numerical Jacobian are not available with h-mortars yet: these cases
-  check that the run stops with a clear message.
+- **Unsupported features:** the numerical Jacobian is not available with h-mortars yet: this case checks that the
+  run stops with a clear message.
 
 ## 7. How to run
 
