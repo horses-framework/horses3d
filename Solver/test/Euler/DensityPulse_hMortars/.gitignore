@@ -4,5 +4,6 @@ MESH/BAND_mesh.h5
 MESH/cartesian_box_41_40_1.msh
 # Generated with rotate_slave_elements.py (see README)
 MESH/BAND_mesh_rotated.h5
-mlrk3.log
+# Generated with shear_mesh.py (see README)
+MESH/BAND_mesh_sheared.h5
 numjac.log

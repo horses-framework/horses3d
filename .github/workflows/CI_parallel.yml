@@ -529,17 +529,21 @@ jobs:
           mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p313_rotated.control
         if: "!cancelled() && matrix.hdf5 == 'YES'"
 
-      # Features that are not available with h-mortars yet: the run must stop with a clear message
-      - name: Run DensityPulse_hMortars ML-RK3 (must stop)
+      # Same mesh sheared in the x-z plane: the big mortar faces are stretched and skewed parallelograms
+      - name: Generate DensityPulse_hMortars sheared mesh
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          python3 shear_mesh.py MESH/BAND_mesh.h5 MESH/BAND_mesh_sheared.h5
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run DensityPulse_hMortars p=2 sheared mesh
         working-directory: ./Solver/test/Euler/DensityPulse_hMortars
         run: |
           source /opt/intel/oneapi/setvars.sh || true
-          if mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p1_mlrk3_unsupported.control > mlrk3.log 2>&1; then
-            cat mlrk3.log; echo "ML-RK3 with h-mortars should have stopped"; exit 1
-          fi
-          grep -q "ML-RK3 is not available for non-conforming" mlrk3.log || { cat mlrk3.log; exit 1; }
+          mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p2_sheared.control
         if: "!cancelled() && matrix.hdf5 == 'YES'"
 
+      # Features that are not available with h-mortars yet: the run must stop with a clear message
       - name: Run DensityPulse_hMortars numerical Jacobian (must stop)
         working-directory: ./Solver/test/Euler/DensityPulse_hMortars
         run: |
@@ -548,6 +552,27 @@ jobs:
             cat numjac.log; echo "The numerical Jacobian with h-mortars should have stopped"; exit 1
           fi
           grep -q "Numerical Jacobian is not available for non-conforming" numjac.log || { cat numjac.log; exit 1; }
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+#
+# 9b) MLRK with h-mortars whose small elements lie at different levels
+# --------------------------------------------------------------------
+#    The custom partition splits every mortar over three ranks.
+#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build MLRK_hMortars (Euler)
+        working-directory: ./Solver/test/Euler/MLRK_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run MLRK_hMortars (Euler)
+        working-directory: ./Solver/test/Euler/MLRK_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          mpiexec -n 4 ./horses3d.ns MLRK_hMortars.control
         if: "!cancelled() && matrix.hdf5 == 'YES'"
 
 #
@@ -1446,6 +1471,28 @@ jobs:
           source /opt/intel/oneapi/setvars.sh || true
           mpiexec -n 4 ./horses3d.ns Sliding_MMS_p331.control
         if: '!cancelled()'
+#
+# 42b) MLRK with h-mortars whose small elements lie at different levels, Navier-Stokes
+# ------------------------------------------------------------------------------------
+#    The custom partition splits every mortar over three ranks.
+#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build MLRK_hMortars (Navier-Stokes)
+        working-directory: ./Solver/test/NavierStokes/MLRK_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run MLRK_hMortars (Navier-Stokes)
+        working-directory: ./Solver/test/NavierStokes/MLRK_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          mpiexec -n 4 ./horses3d.ns MLRK_hMortars.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
 #
 # 43) Rotary periodic
 # ----------------

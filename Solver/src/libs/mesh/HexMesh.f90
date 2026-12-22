@@ -2678,6 +2678,9 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
 
          MPIFaceInLevel = .true.
          if ( level <= 1 ) return
+         ! A big mortar face has entries for several remote small elements with possibly different levels, so the
+         ! two ranks could disagree on the message: mortar faces are exchanged at every level
+         if ( self % faces(fID) % MortarType .ne. MORTAR_NONE ) return
          if ( remote ) then
             lev = self % MLRK % MPIfaceRemoteLevel(depth, fID)
          else
@@ -8374,7 +8377,7 @@ call elementMPIList % destruct
       real (kind=RP)                , intent(in)      :: maxCFLInterf
 
       !-local variable-----------------------------------------
-      integer          :: eID, level, i, j, d, fID, nb, lev
+      integer          :: eID, level, i, j, d, fID, nb, lev, m
       integer          :: ierr                     ! Error for MPI calls
       real(kind=RP)    :: dtRatio, cfl
       real(kind=RP)    :: maxc, minc
@@ -8450,6 +8453,15 @@ call elementMPIList % destruct
                   if ( nb .eq. eID ) nb = mesh % faces(fID) % elementIDs(2)
                   if ( nb .gt. 0 ) lev = max(lev, self % depthLevel(d-1,nb))    ! 0 (HMESH_NONE) on boundary faces
                end if
+               ! A big mortar face holds no neighbour: the small elements are behind its small faces
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        lev = max(lev, self % depthLevel(d-1,nb))
+                     end if
+                  end do
+               end if
             end do
             self % depthLevel(d,eID) = lev
          end do
@@ -8457,7 +8469,7 @@ call elementMPIList % destruct
       call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
 
       do d = 0, ML_MAXDEPTH
-         call buildDepthLists(self % depthLevel(d,:), self % depth(d))
+         call buildDepthLists(d, self % depthLevel(d,:), self % depth(d))
       end do
 
       ! Number of elements per level over all ranks
@@ -8509,7 +8521,8 @@ call elementMPIList % destruct
    contains
 
    ! Lists of one halo depth, from the level of every element at that depth
-   subroutine buildDepthLists(levels, lists)
+   subroutine buildDepthLists(d, levels, lists)
+      integer,               intent(in)    :: d
       integer,               intent(in)    :: levels(:)
       type(MLRK_DepthLists), intent(inout) :: lists
       integer, allocatable :: key(:), faceLevel(:)
@@ -8531,6 +8544,23 @@ call elementMPIList % destruct
          faceLevel(f) = 0
          if (e(1) > 0) faceLevel(f) = levels(e(1))
          if (e(2) > 0) faceLevel(f) = max(faceLevel(f), levels(e(2)))
+      end do
+#ifdef _HAS_MPI_
+      ! Mortar fluxes across ranks are computed by the small side and sent to the big side: both ranks
+      ! compute the face at the level of the element across it as well
+      if ( allocated(self % MPIfaceRemoteLevel) ) then
+         do k = 1, size(mesh % faces_mpi)
+            f = mesh % faces_mpi(k)
+            if (mesh % faces(f) % MortarType .ne. MORTAR_NONE) faceLevel(f) = max(faceLevel(f), self % MPIfaceRemoteLevel(d,f))
+         end do
+      end if
+#endif
+      ! The small faces of a mortar are computed through the big face, so it must be in their lists
+      do f = 1, size(mesh % faces)
+         if (mesh % faces(f) % MortarType .ne. MORTAR_BIG) cycle
+         do k = 1, 4
+            if (mesh % faces(f) % Mortar(k) .ne. 0) faceLevel(f) = max(faceLevel(f), faceLevel(mesh % faces(f) % Mortar(k)))
+         end do
       end do
       call filterFaces([(f, f=1,size(mesh % faces))], faceLevel, lists % fID, lists % n(:,ML_F))
       call filterFaces(mesh % faces_interior, faceLevel, lists % fID_Interior, lists % n(:,ML_F_INTERIOR))
@@ -8623,11 +8653,14 @@ call elementMPIList % destruct
          call mpi_isend(buffers(k) % send, nv*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(nShared+k), ierr)
       end do
       call mpi_waitall(2*nShared, reqs, MPI_STATUSES_IGNORE, ierr)
+      ! A big mortar face has one entry per remote small element: keep the highest level
+      self % MPIfaceRemoteLevel = 0
       do k = 1, nShared
          domain = mesh % MPIfaces % listDomain(k)
          do mpifID = 1, mesh % MPIfaces % faces(domain) % no_of_faces
             fID = mesh % MPIfaces % faces(domain) % faceIDs(mpifID)
-            self % MPIfaceRemoteLevel(:,fID) = buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID)
+            self % MPIfaceRemoteLevel(:,fID) = max(self % MPIfaceRemoteLevel(:,fID), &
+                                                   buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID))
          end do
       end do
 #endif
@@ -8643,7 +8676,7 @@ call elementMPIList % destruct
       integer              , intent(in)      :: level
       integer              , intent(inout)   :: counterOMP(self % nLevel, mesh % no_of_elements)
 
-      integer              :: eID, i, fID, nb
+      integer              :: eID, i, fID, nb, m
       logical              :: hasNeighbourAtLevel, haveRemote
       integer, allocatable :: levelOld(:)
 
@@ -8677,6 +8710,14 @@ call elementMPIList % destruct
                   if ( nb .gt. 0 ) then
                      if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
                   end if
+               end if
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
+                     end if
+                  end do
                end if
             end do
             if (hasNeighbourAtLevel) then
@@ -9067,13 +9108,20 @@ call elementMPIList % destruct
       ! respect to the big face.
       !
       ! Each corner is tagged with its quadrant around the face
-      ! centre, along two axes of the big face:
-      ! quad = 2*(d1 > 0) + (d2 > 0).
-      ! Only signs are used, so no tolerance is needed.
+      ! centre, from the signs of its coordinates (a,b) along the
+      ! two axes of the big face, d = a*t1 + b*t2 (+ normal part):
+      ! quad = 2*(a > 0) + (b > 0).
+      ! (a,b) are the contravariant components, so the tags are
+      ! right for any parallelogram, also stretched and skewed
+      ! ones. Only signs are used, so no tolerance is needed.
       !
       ! The quarter of a small face (Mortarpos) is the quadrant
       ! of its centre, and its rotation is
       ! faceRotation(BIGQUAD, tags of its corners).
+      ! The centre of the small face must also be close to the
+      ! centre of that quarter (loose tolerance, curved faces
+      ! allowed): a small face that does not lie on the big face
+      ! (wrong mortar connectivity) is rejected.
       ! Small faces on another MPI process are skipped.
       !---------------------------------------------------------
       implicit none
@@ -9089,9 +9137,9 @@ call elementMPIList % destruct
       ! Quarter (Mortarpos) from the quadrant of the small face centre
       integer, parameter :: POS_FROM_QUAD(0:3) = [1, 3, 2, 4]
 
-      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3)
-      real(kind=RP) :: xs(3,4), xcS(3)
-      integer       :: quad(4), pos, i, k, s
+      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3), nB(3)
+      real(kind=RP) :: xs(3,4), xcS(3), xq(3), xi, eta, tol, dist
+      integer       :: quad(4), q, pos, i, k, s
       logical       :: local(4)
 
       local = .true.
@@ -9104,11 +9152,17 @@ call elementMPIList % destruct
       xcB = 0.25_RP * sum(xc, dim=2)
       t1  = (xc(:,2) - xc(:,1)) + (xc(:,3) - xc(:,4))   ! along corner 1 -> 2
       t2  = (xc(:,4) - xc(:,1)) + (xc(:,3) - xc(:,2))   ! along corner 1 -> 4
+      nB  = Cross(t1, t2)                               ! normal (|nB| = area factor)
 
       ! Sanity check: the big face corners must give exactly BIGQUAD
       if (any(CornerQuadrants(xc, xcB) /= BIGQUAD)) then
          error stop "GetSmallFacesRotation: degenerate big mortar face"
       end if
+
+      ! Tolerance for the quarter centres: they are at least half the
+      ! smallest edge apart
+      tol = 0.25_RP * min( norm2(xc(:,2)-xc(:,1)), norm2(xc(:,3)-xc(:,2)), &
+                           norm2(xc(:,4)-xc(:,3)), norm2(xc(:,1)-xc(:,4)) )
 
       rotations  = -1
       change_pos = .FALSE.
@@ -9126,7 +9180,21 @@ call elementMPIList % destruct
          xcS = 0.25_RP * sum(xs, dim=2)
 
          ! Quarter of the big face that holds this small face
-         pos = POS_FROM_QUAD( Quadrant(xcS - xcB) )
+         q   = Quadrant(xcS - xcB)
+         pos = POS_FROM_QUAD(q)
+
+         ! The small face must lie on that quarter: its centre is the
+         ! bilinear map of the big face at (xi,eta) = (+-1/2, +-1/2)
+         xi  = merge(0.5_RP, -0.5_RP, q >= 2)
+         eta = merge(0.5_RP, -0.5_RP, mod(q,2) == 1)
+         xq  = 0.25_RP * ( (1-xi)*(1-eta)*xc(:,1) + (1+xi)*(1-eta)*xc(:,2) &
+                         + (1+xi)*(1+eta)*xc(:,3) + (1-xi)*(1+eta)*xc(:,4) )
+         dist = norm2(xcS - xq)
+         if (dist > tol) then
+            write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' does not lie on the big face: ', &
+                             'distance to the centre of quarter ', pos, ' = ', dist, ' > ', tol
+            cycle      ! rotations(s) = -1: the caller stops
+         end if
          if (smallFaces(s) % Mortarpos /= pos) then
 
             write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' has Mortarpos = ', smallFaces(s) % Mortarpos, &
@@ -9149,10 +9217,22 @@ call elementMPIList % destruct
    contains
 
       integer pure function Quadrant(d)
+!
+!        Signs of the components (a,b) of d = a*t1 + b*t2 (+ normal part):
+!        (d x t2).nB = a |nB|^2 and (t1 x d).nB = b |nB|^2. Projecting on
+!        t1 and t2 instead (dot products) gives the wrong signs when the
+!        face is stretched and skewed: |t1.t2| > min(|t1|^2, |t2|^2).
+!
          real(kind=RP), intent(in) :: d(3)
-         Quadrant = 2*merge(1, 0, dot_product(d, t1) > 0.0_RP) &
-                  +   merge(1, 0, dot_product(d, t2) > 0.0_RP)
+         Quadrant = 2*merge(1, 0, dot_product(Cross(d, t2), nB) > 0.0_RP) &
+                  +   merge(1, 0, dot_product(Cross(t1, d), nB) > 0.0_RP)
       end function Quadrant
+
+      pure function Cross(u, v) result(w)
+         real(kind=RP), intent(in) :: u(3), v(3)
+         real(kind=RP)             :: w(3)
+         w = [u(2)*v(3) - u(3)*v(2), u(3)*v(1) - u(1)*v(3), u(1)*v(2) - u(2)*v(1)]
+      end function Cross
 
       pure function CornerQuadrants(x, xcen) result(q)
          real(kind=RP), intent(in) :: x(3,4), xcen(3)

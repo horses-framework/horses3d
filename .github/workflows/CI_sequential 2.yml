@@ -1062,6 +1062,48 @@ jobs:
           "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/circle-sliding/circle_sliding_z.py" -o MESH/circle_sliding_z.msh
           ./horses3d.ns Sliding_MMS_p1.control
         if: '!cancelled()'
+# 41) MLRK with h-mortars whose small elements lie at different levels
+# --------------------------------------------------------------------
+#    This test case needs hdf5, which is only available with gfortran in the github actions
+#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build MLRK_hMortars (Euler)
+        working-directory: ./Solver/test/Euler/MLRK_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run MLRK_hMortars (Euler)
+        working-directory: ./Solver/test/Euler/MLRK_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          ./horses3d.ns MLRK_hMortars.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+#
+# 42) MLRK with h-mortars whose small elements lie at different levels, Navier-Stokes
+# -----------------------------------------------------------------------------------
+#    This test case needs hdf5, which is only available with gfortran in the github actions
+#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build MLRK_hMortars (Navier-Stokes)
+        working-directory: ./Solver/test/NavierStokes/MLRK_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run MLRK_hMortars (Navier-Stokes)
+        working-directory: ./Solver/test/NavierStokes/MLRK_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          ./horses3d.ns MLRK_hMortars.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
 #
 # CHECK CODE COVERAGE
