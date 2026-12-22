@@ -2629,6 +2629,9 @@ end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
 
          MPIFaceInLevel = .true.
          if ( level <= 1 ) return
+         ! A big mortar face has entries for several remote small elements with possibly different levels, so the
+         ! two ranks could disagree on the message: mortar faces are exchanged at every level
+         if ( self % faces(fID) % MortarType .ne. MORTAR_NONE ) return
          if ( remote ) then
             lev = self % MLRK % MPIfaceRemoteLevel(depth, fID)
          else
@@ -8258,7 +8261,7 @@ call elementMPIList % destruct
       real (kind=RP)                , intent(in)      :: maxCFLInterf
 
       !-local variable-----------------------------------------
-      integer          :: eID, level, i, j, d, fID, nb, lev
+      integer          :: eID, level, i, j, d, fID, nb, lev, m
       integer          :: ierr                     ! Error for MPI calls
       real(kind=RP)    :: dtRatio, cfl
       real(kind=RP)    :: maxc, minc
@@ -8334,6 +8337,15 @@ call elementMPIList % destruct
                   if ( nb .eq. eID ) nb = mesh % faces(fID) % elementIDs(2)
                   if ( nb .gt. 0 ) lev = max(lev, self % depthLevel(d-1,nb))    ! 0 (HMESH_NONE) on boundary faces
                end if
+               ! A big mortar face holds no neighbour: the small elements are behind its small faces
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        lev = max(lev, self % depthLevel(d-1,nb))
+                     end if
+                  end do
+               end if
             end do
             self % depthLevel(d,eID) = lev
          end do
@@ -8341,7 +8353,7 @@ call elementMPIList % destruct
       call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
 
       do d = 0, ML_MAXDEPTH
-         call buildDepthLists(self % depthLevel(d,:), self % depth(d))
+         call buildDepthLists(d, self % depthLevel(d,:), self % depth(d))
       end do
 
       ! Number of elements per level over all ranks
@@ -8393,7 +8405,8 @@ call elementMPIList % destruct
    contains
 
    ! Lists of one halo depth, from the level of every element at that depth
-   subroutine buildDepthLists(levels, lists)
+   subroutine buildDepthLists(d, levels, lists)
+      integer,               intent(in)    :: d
       integer,               intent(in)    :: levels(:)
       type(MLRK_DepthLists), intent(inout) :: lists
       integer, allocatable :: key(:), faceLevel(:)
@@ -8415,6 +8428,23 @@ call elementMPIList % destruct
          faceLevel(f) = 0
          if (e(1) > 0) faceLevel(f) = levels(e(1))
          if (e(2) > 0) faceLevel(f) = max(faceLevel(f), levels(e(2)))
+      end do
+#ifdef _HAS_MPI_
+      ! Mortar fluxes across ranks are computed by the small side and sent to the big side: both ranks
+      ! compute the face at the level of the element across it as well
+      if ( allocated(self % MPIfaceRemoteLevel) ) then
+         do k = 1, size(mesh % faces_mpi)
+            f = mesh % faces_mpi(k)
+            if (mesh % faces(f) % MortarType .ne. MORTAR_NONE) faceLevel(f) = max(faceLevel(f), self % MPIfaceRemoteLevel(d,f))
+         end do
+      end if
+#endif
+      ! The small faces of a mortar are computed through the big face, so it must be in their lists
+      do f = 1, size(mesh % faces)
+         if (mesh % faces(f) % MortarType .ne. MORTAR_BIG) cycle
+         do k = 1, 4
+            if (mesh % faces(f) % Mortar(k) .ne. 0) faceLevel(f) = max(faceLevel(f), faceLevel(mesh % faces(f) % Mortar(k)))
+         end do
       end do
       call filterFaces([(f, f=1,size(mesh % faces))], faceLevel, lists % fID, lists % n(:,ML_F))
       call filterFaces(mesh % faces_interior, faceLevel, lists % fID_Interior, lists % n(:,ML_F_INTERIOR))
@@ -8507,11 +8537,14 @@ call elementMPIList % destruct
          call mpi_isend(buffers(k) % send, nv*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(nShared+k), ierr)
       end do
       call mpi_waitall(2*nShared, reqs, MPI_STATUSES_IGNORE, ierr)
+      ! A big mortar face has one entry per remote small element: keep the highest level
+      self % MPIfaceRemoteLevel = 0
       do k = 1, nShared
          domain = mesh % MPIfaces % listDomain(k)
          do mpifID = 1, mesh % MPIfaces % faces(domain) % no_of_faces
             fID = mesh % MPIfaces % faces(domain) % faceIDs(mpifID)
-            self % MPIfaceRemoteLevel(:,fID) = buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID)
+            self % MPIfaceRemoteLevel(:,fID) = max(self % MPIfaceRemoteLevel(:,fID), &
+                                                   buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID))
          end do
       end do
 #endif
@@ -8527,7 +8560,7 @@ call elementMPIList % destruct
       integer              , intent(in)      :: level
       integer              , intent(inout)   :: counterOMP(self % nLevel, mesh % no_of_elements)
 
-      integer              :: eID, i, fID, nb
+      integer              :: eID, i, fID, nb, m
       logical              :: hasNeighbourAtLevel, haveRemote
       integer, allocatable :: levelOld(:)
 
@@ -8561,6 +8594,14 @@ call elementMPIList % destruct
                   if ( nb .gt. 0 ) then
                      if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
                   end if
+               end if
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
+                     end if
+                  end do
                end if
             end do
             if (hasNeighbourAtLevel) then

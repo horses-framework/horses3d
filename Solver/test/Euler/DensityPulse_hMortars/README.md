@@ -237,7 +237,6 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
 | `DensityPulse_hMortars_p3_rotated.control` | 3 | Run DensityPulse_hMortars p=3 rotated small elements | `CI_parallel.yml`, 4 ranks | same as $N = 3$ |
 | `DensityPulse_hMortars_p313_rotated.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) rotated small elements | `CI_parallel.yml`, 4 ranks | same as $(3,1,3)$ |
 | `DensityPulse_hMortars_p2_sheared.control` | 2 | Run DensityPulse_hMortars p=2 sheared mesh | `CI_parallel.yml`, 4 ranks | 1.0919898388234137e-08 |
-| `DensityPulse_hMortars_p1_mlrk3_unsupported.control` | 1 | Run DensityPulse_hMortars ML-RK3 (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 | `DensityPulse_hMortars_p1_numjac_unsupported.control` | 1 | Run DensityPulse_hMortars numerical Jacobian (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 
 - **The anisotropic case** puts order 1 in $z$ (`Polynomial order j = 1`, see section 1), so the $y$-normal mortar
@@ -261,8 +260,8 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
   `bottom` are free-slip walls; the pulse moves in $x$ and $y$ only, so it is still the exact solution. The
   reference is the local result (gfortran 15, 4 ranks); the sequential run gives it to $10^{-15}$ relative,
   and $N = 2$ on the original mesh to $3\cdot 10^{-8}$ relative. It is the only $N = 2$ reference.
-- **Unsupported features:** ML-RK3 and the numerical Jacobian are not available with h-mortars yet: these cases
-  check that the run stops with a clear message.
+- **Unsupported features:** the numerical Jacobian is not available with h-mortars yet: this case checks that the
+  run stops with a clear message.
 
 ## 7. How to run
 
