@@ -841,6 +841,7 @@ end module SlidingMMSSetup
             CALL initializeSharedAssertionsManager
             sharedManager => sharedAssertionsManager()
 
+            if (isStudy) call StudyLog(mesh, time, thermodynamics_ % gamma, dimensionless_ % Mach)
             call errorsAndMass(mesh, time, thermodynamics_ % gamma, dimensionless_ % Mach, error_mesh, mass)
             if (IsRoot()) then
                write(STD_OUT,'(A,5ES24.16)') " Error in L2 norm (rho, rhou, rhov, rhow, rhoE): ", error_mesh
@@ -849,17 +850,19 @@ end module SlidingMMSSetup
             end if
 
             ! References only exist for the 10-step CI cases (Gauss nodes), identified by the case name.
-            ! A negative value means no reference: the check is skipped. 0 = not computed yet
-            ! (srun_ci_references.sh), so the check fails.
+            ! A negative value means no reference: the check is skipped.
             expectedError = -1.0_RP
             if ( iter == 10 ) then
                select case (trim(caseName))
                case ("Sliding_MMS_p1")
-                  expectedError = 0.0_RP
+                  expectedError = [5.2406430776779662E-03_RP, 6.2673484651598549E-03_RP, 7.0990768333171498E-03_RP, &
+                                   4.3846731919416019E-03_RP, 1.1168250348184502E-01_RP]
                case ("Sliding_MMS_p3")
-                  expectedError = 0.0_RP
+                  expectedError = [2.4047848097556882E-06_RP, 4.3363270598549708E-06_RP, 3.2917232522644638E-06_RP, &
+                                   3.9263067047015683E-06_RP, 6.8480545811622185E-05_RP]
                case ("Sliding_MMS_p331")
-                  expectedError = 0.0_RP
+                  expectedError = [2.3682271733576485E-06_RP, 4.3269021665771747E-06_RP, 3.2681453733585184E-06_RP, &
+                                   3.9427457903122958E-06_RP, 6.7849194052190177E-05_RP]
                end select
             end if
 
