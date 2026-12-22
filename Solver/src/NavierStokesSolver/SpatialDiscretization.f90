@@ -766,7 +766,7 @@ call RotateBackRotaryFacesFlux(mesh, size(mesh % faces_interior), mesh % faces_i
 !        Local variables
 !        ---------------
 !
-         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, iP, STLNum, n , locLevel, lID
+         integer     :: eID , i, j, k, ierr, fID, iFace, iEl, iP, STLNum, n , locLevel, lID, m
          real(kind=RP)  :: mu_smag, delta, Source(NCONS), TurbulentSource(NCONS), Q_target(NCONS)
          real(kind=RP), allocatable :: Source_HO(:,:,:,:)
          integer,       allocatable :: i_(:), j_(:), k_(:)
@@ -849,10 +849,20 @@ call RotateBackRotaryFacesFlux(mesh, size(mesh % faces_interior), mesh % faces_i
 !        Compute Riemann solver of non-shared faces
 !        ******************************************
 !
-!$omp do schedule(runtime) private(fID)
+!$omp do schedule(runtime) private(fID, m)
          do iFace = 1, depth(0) % n(locLevel,ML_F_INTERIOR)
             fID = depth(0) % fID_Interior(iFace)
-            call computeElementInterfaceFlux(mesh % faces(fID))
+            if (mesh % faces(fID) % MortarType == MORTAR_BIG) then
+               mesh % faces(fID) % storage(1) % fStar = 0.0_RP
+               mesh % faces(fID) % storage(2) % fStar = 0.0_RP
+               do m = 1, 4
+                  if (mesh % faces(fID) % Mortar(m) .ne. 0) then
+                     call computeElementInterfaceFlux(masterFace1=mesh % faces(fID), f=mesh % faces(mesh % faces(fID) % Mortar(m)))
+                  end if
+               end do
+            elseif (mesh % faces(fID) % MortarType == MORTAR_NONE) then
+               call computeElementInterfaceFlux(f=mesh % faces(fID))
+            end if
          end do
 !$omp end do nowait
 
@@ -918,12 +928,27 @@ call RotateBackRotaryFacesFlux(mesh, size(mesh % faces_interior), mesh % faces_i
 !           Compute Riemann solver of shared faces
 !           **************************************
 !
-!$omp do schedule(runtime) private(fID)
+!$omp do schedule(runtime) private(fID, m)
             do iFace = 1, depth(0) % n(locLevel,ML_F_MPI)
                fID = depth(0) % fID_MPI(iFace)
+               if (mesh % faces(fID) % MortarType == MORTAR_BIG) then
+                  mesh % faces(fID) % storage(1) % fStar = 0.0_RP
+                  do m = 1, 4
+                     if (mesh % faces(fID) % Mortar(m) .ne. 0) then
+                        call computeElementInterfaceFlux(masterFace1=mesh % faces(fID), f=mesh % faces(mesh % faces(fID) % Mortar(m)))
+                     end if
+                  end do
+               end if
                call computeMPIFaceFlux(mesh % faces(fID))
             end do
 !$omp end do
+
+!$omp single
+            if ( mesh % nonconforming ) then
+               call mesh % UpdateMPIFacesMortarflux(NCONS)
+               call mesh % GatherMPIFacesMortarFlux(NCONS)
+            end if
+!$omp end single
 !
 !           ***********************************************************
 !           Surface integrals and scaling of elements with shared faces
