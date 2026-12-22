@@ -9,7 +9,7 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, 347-merge-mortars-to-master ]
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
