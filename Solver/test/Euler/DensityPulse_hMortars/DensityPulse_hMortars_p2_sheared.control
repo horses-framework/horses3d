@@ -1,0 +1,66 @@
+!
+! Density pulse advected through a non-conforming mesh with hanging nodes (2:1 h-mortars).
+! CI case: polynomial order 2, on the same mesh sheared in the x-z plane (shear_mesh.py, x' = x + 0.25 z):
+! the big mortar faces are stretched (aspect ratio ~7) and skewed (~14 degrees off orthogonal), and the
+! h-mortar code must still find the position and rotation of their small faces.
+! The z periodic pair no longer matches after the shear: free-slip walls are used there (the pulse
+! moves in x and y only, so it is still the exact solution).
+! The mesh is generated from the horses3d-meshes repository mesh:
+!     python3 shear_mesh.py MESH/BAND_mesh.h5 MESH/BAND_mesh_sheared.h5
+!
+Flow equations        = "Euler"
+mesh file name        = "MESH/BAND_mesh_sheared.h5"
+periodic relative tolerance = .true.
+
+Polynomial order      = 2
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/DensityPulse_hMortars_p2_sheared.hsol"
+restart file name     = "RESULTS/DensityPulse_hMortars_p2_sheared.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+final time            = 6.0
+dt = 1e-6
+Number of time steps  = 10
+Output Interval       = 10
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+#cfl                   = 0.3
+#dcfl                  = 0.3
+mach number           = 0.5
+Reynolds number       = 0.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = roe
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = freeslipwall
+#end
+
+#define boundary bottom
+  type = freeslipwall
+#end

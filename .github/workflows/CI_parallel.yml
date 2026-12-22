@@ -529,6 +529,20 @@ jobs:
           mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p313_rotated.control
         if: "!cancelled() && matrix.hdf5 == 'YES'"
 
+      # Same mesh sheared in the x-z plane: the big mortar faces are stretched and skewed parallelograms
+      - name: Generate DensityPulse_hMortars sheared mesh
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          python3 shear_mesh.py MESH/BAND_mesh.h5 MESH/BAND_mesh_sheared.h5
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run DensityPulse_hMortars p=2 sheared mesh
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 4 ./horses3d.ns DensityPulse_hMortars_p2_sheared.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
       # Features that are not available with h-mortars yet: the run must stop with a clear message
       - name: Run DensityPulse_hMortars numerical Jacobian (must stop)
         working-directory: ./Solver/test/Euler/DensityPulse_hMortars
