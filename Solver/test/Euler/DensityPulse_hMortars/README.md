@@ -236,6 +236,7 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
 | `DensityPulse_hMortars_p313.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) | `CI_parallel.yml`, 4 ranks | 2.7691001820625669e-10 |
 | `DensityPulse_hMortars_p3_rotated.control` | 3 | Run DensityPulse_hMortars p=3 rotated small elements | `CI_parallel.yml`, 4 ranks | same as $N = 3$ |
 | `DensityPulse_hMortars_p313_rotated.control` | $(3,1,3)$ | Run DensityPulse_hMortars p=(3,1,3) rotated small elements | `CI_parallel.yml`, 4 ranks | same as $(3,1,3)$ |
+| `DensityPulse_hMortars_p2_sheared.control` | 2 | Run DensityPulse_hMortars p=2 sheared mesh | `CI_parallel.yml`, 4 ranks | 1.0919898388234137e-08 |
 | `DensityPulse_hMortars_p1_mlrk3_unsupported.control` | 1 | Run DensityPulse_hMortars ML-RK3 (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 | `DensityPulse_hMortars_p1_numjac_unsupported.control` | 1 | Run DensityPulse_hMortars numerical Jacobian (must stop) | `CI_parallel.yml`, 4 ranks | must stop |
 
@@ -253,6 +254,13 @@ cluster reference. The two physically identical $N = 3$ and $(3,1,3)$ cases diff
   mortar faces are rotated with respect to the big faces and the small element side is not the opposite local
   side of the big one. This checks the slave side lookup, the small face rotation and geometry, and the MPI
   rotation data.
+- **Sheared mesh:** `shear_mesh.py` (needs `h5py`) writes `MESH/BAND_mesh_sheared.h5`, with
+  $x' = x + 0.25\,z$. The big mortar faces (normal $y$) become parallelograms that are both stretched (aspect
+  ratio about 7) and skewed (about 14 degrees off orthogonal), which checks that the position and rotation of
+  the small faces are found for any parallelogram. The $z$ periodic pair no longer matches, so `top` and
+  `bottom` are free-slip walls; the pulse moves in $x$ and $y$ only, so it is still the exact solution. The
+  reference is the local result (gfortran 15, 4 ranks); the sequential run gives it to $10^{-15}$ relative,
+  and $N = 2$ on the original mesh to $3\cdot 10^{-8}$ relative. It is the only $N = 2$ reference.
 - **Unsupported features:** ML-RK3 and the numerical Jacobian are not available with h-mortars yet: these cases
   check that the run stops with a clear message.
 
