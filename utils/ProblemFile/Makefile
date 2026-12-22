@@ -161,6 +161,10 @@ ifeq ($(ENABLE_THREADS),YES)
     FFLAGS+=-fopenmp
 endif
 
+ifeq ($(WITH_METIS),YES)
+    MACROS+= -D_HAS_METIS_
+endif
+
 ##################
 ## Add extra flags
 ##################
