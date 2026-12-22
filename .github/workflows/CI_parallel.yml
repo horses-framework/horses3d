@@ -552,6 +552,7 @@ jobs:
             cat numjac.log; echo "The numerical Jacobian with h-mortars should have stopped"; exit 1
           fi
           grep -q "Numerical Jacobian is not available for non-conforming" numjac.log || { cat numjac.log; exit 1; }
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 #
 # 9b) MLRK with h-mortars whose small elements lie at different levels
 # --------------------------------------------------------------------
