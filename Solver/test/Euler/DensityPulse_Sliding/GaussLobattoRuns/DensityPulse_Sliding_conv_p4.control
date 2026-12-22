@@ -1,0 +1,71 @@
+!
+! DensityPulse_Sliding verification study (see README.md): Gauss-Lobatto nodes, sliding, omega = 1 (appendix)
+! Mesh: horses3d-meshes/circle-sliding/circle_sliding_z.py -> MESH/circle_sliding_z.msh
+!
+Flow equations        = "Euler"
+mesh file name        = "MESH/circle_sliding_z.msh"
+periodic relative tolerance = .true.
+
+Polynomial order      = 4
+Discretization nodes  = "Gauss-Lobatto"
+
+solution file name    = "RESULTS/DensityPulse_Sliding_conv_p4.hsol"
+restart file name     = "RESULTS/DensityPulse_Sliding_conv_p4.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+time integration      = explicit
+explicit method       = RK3
+dt                    = 8.8056591035839030e-05
+final time            = 6
+Number of time steps  = 68138
+Output Interval       = 500
+Convergence tolerance = 1.d-20
+
+mach number           = 0.5
+Reynolds number       = 0.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = lax-friedrichs
+
+partitioning                   = METIS
+partitioning regions policy    = custom
+sliding test partition         = strategy 2
+
+#define SlidingMesh
+  center        = [0.0d0, 0.0d0]
+  radius        = 1.8000001d0   ! just above the mesh circle: some of its nodes are 1 ulp above 1.8
+  angle         = 8.8056591035839030e-05
+  rotation axis = z
+#end
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
