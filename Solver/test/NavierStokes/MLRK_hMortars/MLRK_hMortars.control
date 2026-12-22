@@ -1,40 +1,42 @@
 !
-! Density pulse advected through a non-conforming mesh with hanging nodes (2:1 h-mortars).
-! CI case: ML-RK3 is not available with h-mortars: the run must stop with a clear error.
+! MLRK through 2:1 h-mortars (hanging nodes) whose small elements lie at different levels. Navier-Stokes manufactured solution.
+! With 2 levels and this cut-off, some mortars have small elements at levels 1 and 2.
+! With MPI (at least 3 ranks) the custom partition of the ProblemFile splits every mortar over three ranks.
 ! The mesh is taken from the horses3d-meshes repository:
 !     horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5  ->  MESH/BAND_mesh.h5
 !
-Flow equations        = "Euler"
+Flow equations        = "NS"
 mesh file name        = "MESH/BAND_mesh.h5"
 periodic relative tolerance = .true.
 
 Polynomial order      = 1
 Discretization nodes  = "Gauss"
 
-solution file name    = "RESULTS/DensityPulse_hMortars_p1_mlrk3_unsupported.hsol"
-restart file name     = "RESULTS/DensityPulse_hMortars_p1_mlrk3_unsupported.hsol"
+solution file name    = "RESULTS/MLRK_hMortars.hsol"
+restart file name     = "RESULTS/MLRK_hMortars.hsol"
 restart               = .false.
 
 simulation type       = time-accurate
-final time            = 6.0
-dt = 1e-6
-Number of time steps  = 10
+final time            = 100.0
+dt                    = 1.0e-3
+Number of time steps  = 3
 Output Interval       = 10
 
-Number of plot points = 5
+explicit method       = multi level rk3
+number of level       = 2
+cfl cut-off           = 0.395
+
+partitioning                = METIS
+partitioning regions policy = custom
+
 Convergence tolerance = 1.d-10
 
-#cfl                   = 0.3
-#dcfl                  = 0.3
-mach number           = 0.5
-Reynolds number       = 0.0
+mach number           = 0.3
+Reynolds number       = 100.0
 AOA theta             = 0.0
 AOA phi               = 0.0
 
 riemann solver        = roe
-
-explicit method       = multi level rk3
-number of level       = 2
 
 #define boundary front
   type = periodic
