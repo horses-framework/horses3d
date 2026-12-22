@@ -1,0 +1,67 @@
+!
+! Control case for Sliding_MMS_conv_gauss_p4.control: same mesh, dt and settings without the
+! SlidingMesh block (the rotor does not move and the interface stays conforming).
+! The mesh is generated with horses3d-meshes/circle-sliding/circle_sliding_z.py -> MESH/circle_sliding_z.msh
+!
+Flow equations        = "NS"
+mesh file name        = "MESH/circle_sliding_z.msh"
+periodic relative tolerance = .true.
+
+Polynomial order      = 4
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/Sliding_MMS_static_gauss_p4.hsol"
+restart file name     = "RESULTS/Sliding_MMS_static_gauss_p4.hsol"
+restart               = .false.
+
+! The sliding mesh only advances with explicit RK3 and a fixed dt
+simulation type       = time-accurate
+time integration      = explicit
+explicit method       = RK3
+dt                    = 7.1689726862140651e-05
+final time            = 1.0
+Number of time steps  = 13949
+Output Interval       = 1000
+autosave mode         = time
+autosave interval     = 0.1
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+mach number           = 0.3
+Reynolds number       = 1600.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = lax-friedrichs
+viscous discretization = "BR1"
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
