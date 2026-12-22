@@ -676,6 +676,8 @@ end module AnalyticalSolution
                   expectedError = 2.7691002400110950E-010_rp
                else if ( all(mesh % elements(1) % Nxyz == [3,1,3]) ) then ! DensityPulse_hMortars_p313.control
                   expectedError = 2.7691001820625669E-010_rp
+               else if ( all(mesh % elements(1) % Nxyz == [2,2,2]) ) then ! DensityPulse_hMortars_p2_sheared.control
+                  expectedError = 1.0919898388234137E-008_rp
                end if
             end if
             hasReference = expectedError > 0.0_rp
