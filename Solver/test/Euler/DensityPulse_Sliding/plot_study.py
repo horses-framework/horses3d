@@ -4,10 +4,10 @@ Figures and tables of the DensityPulse_Sliding verification study (README.md).
 Reads RESULTS/DensityPulse_Sliding_*.history (written by the ProblemFile every 0.1 time
 units: t, L2 errors of rho, rhou, rhov, rhow, rhoE, relative mass drift, rotor
 angle) and writes, in this directory:
-    error_vs_p_gauss.png      final density error vs N, sliding and static
+    error_vs_p_gauss.png      final density error vs P, sliding and static
     error_vs_time_gauss.png   density error vs time, sliding and static
     mass_vs_time_gauss.png    relative mass drift vs time
-    error_vs_speed_p3.png     final density error vs rotation speed, N = 3
+    error_vs_speed_p3.png     final density error vs rotation speed, P = 3
     error_vs_p_gl.png         Gauss vs Gauss-Lobatto (appendix)
 and prints the final values as Markdown table rows. Missing runs are skipped.
 
@@ -67,15 +67,15 @@ def marks(ax):
 def error_vs_p(nodes, fname):
     fig, ax = plt.subplots(figsize=(5, 4))
     for kind, label, m in (("", "sliding, $\\omega = 1$", "o-"), ("static_", "static (no sliding block)", "s--")):
-        N, e = [], []
+        P, e = [], []
         for n in (1, 2, 3, 4):
             r = final(name(kind, nodes, n))
             if r is not None:
-                N.append(n)
+                P.append(n)
                 e.append(r[1])
-        if N:
-            ax.semilogy(N, e, m, label=label)
-    ax.set_xlabel("N")
+        if P:
+            ax.semilogy(P, e, m, label=label)
+    ax.set_xlabel("P")
     ax.set_ylabel("density L2 error at t = 6")
     ax.set_xticks([1, 2, 3, 4])
     ax.grid(True, which="both", alpha=0.3)
@@ -93,7 +93,7 @@ def vs_time(col, ylabel, fname, logy=True):
             if d is None:
                 continue
             y = np.abs(d[:, col]) if logy else d[:, col]
-            lab = "N = %d, %s" % (n, "sliding" if kind == "" else "static")
+            lab = "P = %d, %s" % (n, "sliding" if kind == "" else "static")
             (ax.semilogy if logy else ax.plot)(d[:, 0], y, ls, label=lab, color="C%d" % (n - 1))
     marks(ax)
     ax.set_xlabel("t")
@@ -118,10 +118,10 @@ def error_vs_speed():
     if not w:
         return
     fig, ax = plt.subplots(figsize=(5, 4))
-    ax.semilogy(w, e, "o-", label="sliding, N = 3")
+    ax.semilogy(w, e, "o-", label="sliding, P = 3")
     r = final(name("static_", "gauss", 3))
     if r is not None:
-        ax.axhline(r[1], color="k", ls="--", label="static, N = 3")
+        ax.axhline(r[1], color="k", ls="--", label="static, P = 3")
     ax.set_xlabel("rotation speed $\\omega$")
     ax.set_ylabel("density L2 error at t = 6")
     ax.grid(True, which="both", alpha=0.3)
@@ -135,17 +135,17 @@ def gauss_vs_gl():
     fig, ax = plt.subplots(figsize=(5, 4))
     for nodes, c in (("gauss", "C0"), ("gl", "C1")):
         for kind, m in (("", "o-"), ("static_", "s--")):
-            N, e = [], []
+            P, e = [], []
             for n in (1, 2, 3, 4):
                 r = final(name(kind, nodes, n))
                 if r is not None:
-                    N.append(n)
+                    P.append(n)
                     e.append(r[1])
-            if N:
+            if P:
                 lab = "%s, %s" % ("Gauss" if nodes == "gauss" else "Gauss-Lobatto",
                                   "sliding" if kind == "" else "static")
-                ax.semilogy(N, e, m, color=c, label=lab)
-    ax.set_xlabel("N")
+                ax.semilogy(P, e, m, color=c, label=lab)
+    ax.set_xlabel("P")
     ax.set_ylabel("density L2 error at t = 6")
     ax.set_xticks([1, 2, 3, 4])
     ax.grid(True, which="both", alpha=0.3)
@@ -162,7 +162,7 @@ if __name__ == "__main__":
     error_vs_speed()
     gauss_vs_gl()
     table("p-convergence (Gauss)", [name(k, "gauss", n) for n in (1, 2, 3, 4) for k in ("", "static_")])
-    table("Rotation speed (N = 3)", [name("", "gauss", 3, w) for w in ("_w0", "_w025", "_w05", "", "_w2")])
-    table("Time error (N = 4)", [name("", "gauss", 4), name("", "gauss", 4, "_halfdt")])
+    table("Rotation speed (P = 3)", [name("", "gauss", 3, w) for w in ("_w0", "_w025", "_w05", "", "_w2")])
+    table("Time error (P = 4)", [name("", "gauss", 4), name("", "gauss", 4, "_halfdt")])
     table("Gauss-Lobatto (appendix)", [name(k, "gl", n) for n in (1, 2, 3, 4) for k in ("", "static_")])
     print("\nRuns found: %d" % len(glob.glob(os.path.join(results, "DensityPulse_Sliding_*.history"))))

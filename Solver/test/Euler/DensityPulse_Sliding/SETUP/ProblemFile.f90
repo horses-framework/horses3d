@@ -594,19 +594,20 @@ end module SlidingTestChecks
 !
 !           Reference L2 errors. Cases that must agree (same orders and nodes,
 !           any axis, any partition) share one value.
-!           Not computed yet on the order-4 meshes (srun_ci_references.sh): 0 fails the check.
+!           Computed on the order-4 meshes with srun_ci_references.sh.
 !
-            real(kind=RP), parameter :: EU_P222_G   = 0.0_RP
-            real(kind=RP), parameter :: EU_P221_GL  = 0.0_RP
-            real(kind=RP), parameter :: EU_P122_G   = 0.0_RP
-            real(kind=RP), parameter :: EU_P212_G   = 0.0_RP
-            real(kind=RP), parameter :: EU_P333_GL  = 0.0_RP
+            real(kind=RP), parameter :: EU_P222_G   = 1.1527106666280385E-04_RP
+            real(kind=RP), parameter :: EU_P221_GL  = 4.5690036905978826E-04_RP
+            real(kind=RP), parameter :: EU_P122_G   = 1.1087550338545971E-02_RP
+            real(kind=RP), parameter :: EU_P212_G   = 5.7646703304718551E-03_RP
+            real(kind=RP), parameter :: EU_P333_GL  = 1.7944683817856292E-05_RP
             real(kind=RP), parameter :: TOL_ERROR = 1.0e-8_RP     ! relative
 
             TYPE(FTAssertionsManager), POINTER :: sharedManager
             real(kind=RP) :: errL2, expectedError, mass, sector, err(5)
 
             if (isStudy) then
+               call StudyLog(mesh, time)
                err  = StudyErrors(mesh, time)
                mass = TotalMass(mesh)
                if (IsRoot()) then
