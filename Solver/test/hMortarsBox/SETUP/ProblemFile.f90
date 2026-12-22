@@ -201,7 +201,8 @@ subroutine UserDefinedFinalize(mesh, time, iter, maxResidual, PHYSICS, monitors,
 #if defined(SPALARTALMARAS)
    real(kind=RP), parameter :: L2ref(*) = [1.0709038217929437E+02_RP]
 #elif defined(NAVIERSTOKES)
-   real(kind=RP), parameter :: L2ref(*) = [1.0696021989858967E+02_RP, 1.0695941644117057E+02_RP]   ! Explicit, implicit
+   real(kind=RP), parameter :: L2ref(*) = [1.0696021989858967E+02_RP, 1.0695941644117057E+02_RP, &
+                                       1.0696023706455119E+02_RP]   ! IP, implicit IP, BR2
 #elif defined(INCNS)
    real(kind=RP), parameter :: L2ref(*) = [7.9946699266555825E+00_RP]
 #elif defined(MULTIPHASE)
