@@ -1409,9 +1409,11 @@ jobs:
           sed 's/"NS"/"NSSA"/' hMortarsBox.control > nssa.control
           sed 's/lax-friedrichs/exact/' hMortarsBox.control > ins.control
           sed 's/= IP/= BR1/' ins.control > mu.control
+          sed 's/= IP/= BR2/' hMortarsBox.control > BR2.control
           sed 's/= explicit/= implicit/' hMortarsBox.control > implicit.control
           for n in 1 4; do
             mpiexec -n $n ./horses3d.ns hMortarsBox.control
+            mpiexec -n $n ./horses3d.ns BR2.control
             mpiexec -n $n ./horses3d.nssa nssa.control
             mpiexec -n $n ./horses3d.ins ins.control
             mpiexec -n $n ./horses3d.mu mu.control
