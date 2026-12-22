@@ -8961,6 +8961,10 @@ call elementMPIList % destruct
       ! The quarter of a small face (Mortarpos) is the quadrant
       ! of its centre, and its rotation is
       ! faceRotation(BIGQUAD, tags of its corners).
+      ! The centre of the small face must also be close to the
+      ! centre of that quarter (loose tolerance, curved faces
+      ! allowed): a small face that does not lie on the big face
+      ! (wrong mortar connectivity) is rejected.
       ! Small faces on another MPI process are skipped.
       !---------------------------------------------------------
       implicit none
@@ -8977,8 +8981,8 @@ call elementMPIList % destruct
       integer, parameter :: POS_FROM_QUAD(0:3) = [1, 3, 2, 4]
 
       real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3), nB(3)
-      real(kind=RP) :: xs(3,4), xcS(3)
-      integer       :: quad(4), pos, i, k, s
+      real(kind=RP) :: xs(3,4), xcS(3), xq(3), xi, eta, tol, dist
+      integer       :: quad(4), q, pos, i, k, s
       logical       :: local(4)
 
       local = .true.
@@ -8998,6 +9002,11 @@ call elementMPIList % destruct
          error stop "GetSmallFacesRotation: degenerate big mortar face"
       end if
 
+      ! Tolerance for the quarter centres: they are at least half the
+      ! smallest edge apart
+      tol = 0.25_RP * min( norm2(xc(:,2)-xc(:,1)), norm2(xc(:,3)-xc(:,2)), &
+                           norm2(xc(:,4)-xc(:,3)), norm2(xc(:,1)-xc(:,4)) )
+
       rotations  = -1
       change_pos = .FALSE.
 
@@ -9014,7 +9023,21 @@ call elementMPIList % destruct
          xcS = 0.25_RP * sum(xs, dim=2)
 
          ! Quarter of the big face that holds this small face
-         pos = POS_FROM_QUAD( Quadrant(xcS - xcB) )
+         q   = Quadrant(xcS - xcB)
+         pos = POS_FROM_QUAD(q)
+
+         ! The small face must lie on that quarter: its centre is the
+         ! bilinear map of the big face at (xi,eta) = (+-1/2, +-1/2)
+         xi  = merge(0.5_RP, -0.5_RP, q >= 2)
+         eta = merge(0.5_RP, -0.5_RP, mod(q,2) == 1)
+         xq  = 0.25_RP * ( (1-xi)*(1-eta)*xc(:,1) + (1+xi)*(1-eta)*xc(:,2) &
+                         + (1+xi)*(1+eta)*xc(:,3) + (1-xi)*(1+eta)*xc(:,4) )
+         dist = norm2(xcS - xq)
+         if (dist > tol) then
+            write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' does not lie on the big face: ', &
+                             'distance to the centre of quarter ', pos, ' = ', dist, ' > ', tol
+            cycle      ! rotations(s) = -1: the caller stops
+         end if
          if (smallFaces(s) % Mortarpos /= pos) then
 
             write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' has Mortarpos = ', smallFaces(s) % Mortarpos, &
