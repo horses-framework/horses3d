@@ -8951,9 +8951,12 @@ call elementMPIList % destruct
       ! respect to the big face.
       !
       ! Each corner is tagged with its quadrant around the face
-      ! centre, along two axes of the big face:
-      ! quad = 2*(d1 > 0) + (d2 > 0).
-      ! Only signs are used, so no tolerance is needed.
+      ! centre, from the signs of its coordinates (a,b) along the
+      ! two axes of the big face, d = a*t1 + b*t2 (+ normal part):
+      ! quad = 2*(a > 0) + (b > 0).
+      ! (a,b) are the contravariant components, so the tags are
+      ! right for any parallelogram, also stretched and skewed
+      ! ones. Only signs are used, so no tolerance is needed.
       !
       ! The quarter of a small face (Mortarpos) is the quadrant
       ! of its centre, and its rotation is
@@ -8973,7 +8976,7 @@ call elementMPIList % destruct
       ! Quarter (Mortarpos) from the quadrant of the small face centre
       integer, parameter :: POS_FROM_QUAD(0:3) = [1, 3, 2, 4]
 
-      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3)
+      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3), nB(3)
       real(kind=RP) :: xs(3,4), xcS(3)
       integer       :: quad(4), pos, i, k, s
       logical       :: local(4)
@@ -8988,6 +8991,7 @@ call elementMPIList % destruct
       xcB = 0.25_RP * sum(xc, dim=2)
       t1  = (xc(:,2) - xc(:,1)) + (xc(:,3) - xc(:,4))   ! along corner 1 -> 2
       t2  = (xc(:,4) - xc(:,1)) + (xc(:,3) - xc(:,2))   ! along corner 1 -> 4
+      nB  = Cross(t1, t2)                               ! normal (|nB| = area factor)
 
       ! Sanity check: the big face corners must give exactly BIGQUAD
       if (any(CornerQuadrants(xc, xcB) /= BIGQUAD)) then
@@ -9033,10 +9037,22 @@ call elementMPIList % destruct
    contains
 
       integer pure function Quadrant(d)
+!
+!        Signs of the components (a,b) of d = a*t1 + b*t2 (+ normal part):
+!        (d x t2).nB = a |nB|^2 and (t1 x d).nB = b |nB|^2. Projecting on
+!        t1 and t2 instead (dot products) gives the wrong signs when the
+!        face is stretched and skewed: |t1.t2| > min(|t1|^2, |t2|^2).
+!
          real(kind=RP), intent(in) :: d(3)
-         Quadrant = 2*merge(1, 0, dot_product(d, t1) > 0.0_RP) &
-                  +   merge(1, 0, dot_product(d, t2) > 0.0_RP)
+         Quadrant = 2*merge(1, 0, dot_product(Cross(d, t2), nB) > 0.0_RP) &
+                  +   merge(1, 0, dot_product(Cross(t1, d), nB) > 0.0_RP)
       end function Quadrant
+
+      pure function Cross(u, v) result(w)
+         real(kind=RP), intent(in) :: u(3), v(3)
+         real(kind=RP)             :: w(3)
+         w = [u(2)*v(3) - u(3)*v(2), u(3)*v(1) - u(1)*v(3), u(1)*v(2) - u(2)*v(1)]
+      end function Cross
 
       pure function CornerQuadrants(x, xcen) result(q)
          real(kind=RP), intent(in) :: x(3,4), xcen(3)
