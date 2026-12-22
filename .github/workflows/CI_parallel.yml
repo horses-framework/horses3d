@@ -1392,6 +1392,35 @@ jobs:
         if: "!cancelled() && matrix.hdf5 == 'YES'"
 
 #
+# 42c) h-mortars on the six sides of a refined cell, for all the solvers (serial and parallel)
+# --------------------------------------------------------------------------------------------
+#
+      - name: Build hMortarsBox
+        working-directory: ./Solver/test/hMortarsBox/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run hMortarsBox (all solvers, serial and parallel)
+        working-directory: ./Solver/test/hMortarsBox
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          sed 's/"NS"/"NSSA"/' hMortarsBox.control > nssa.control
+          sed 's/lax-friedrichs/exact/' hMortarsBox.control > ins.control
+          sed 's/= IP/= BR1/' ins.control > mu.control
+          sed 's/= explicit/= implicit/' hMortarsBox.control > implicit.control
+          for n in 1 4; do
+            mpiexec -n $n ./horses3d.ns hMortarsBox.control
+            mpiexec -n $n ./horses3d.nssa nssa.control
+            mpiexec -n $n ./horses3d.ins ins.control
+            mpiexec -n $n ./horses3d.mu mu.control
+            mpiexec -n $n ./horses3d.caa hMortarsBox.control
+          done
+          mpiexec -n 1 ./horses3d.ns implicit.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+#
 # 43) Rotary periodic
 # ----------------
 
