@@ -141,10 +141,11 @@ subroutine UserDefinedNeumann1(x, t, nHat, Q, U_x, U_y, U_z, flux, thermodynamic
 end subroutine UserDefinedNeumann1
 
 #ifdef ACOUSTIC
-subroutine UserDefinedSourceTermNS(x, Q, time, S, PHYSICS, Qbase, Lambbase, Lamb)
+#define SOURCEARGS PHYSICS, Qbase, Lambbase, Lamb
 #else
-subroutine UserDefinedSourceTermNS(x, Q, time, S, PHYSICS)
+#define SOURCEARGS PHYSICS
 #endif
+subroutine UserDefinedSourceTermNS(x, Q, time, S, SOURCEARGS)   ! Only once: gcovr needs a single line per function
    use SMConstants
    use PhysicsStorage
    use FluidData
