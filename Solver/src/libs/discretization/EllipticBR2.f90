@@ -378,6 +378,23 @@ module EllipticBR2
          end if
 #endif
 !
+!        h-mortars: the face integrals corrected the gradients of the big faces, interpolate them to the small faces
+!        -----------------------------------------------------------------------------------------------------------
+         if ( mesh % nonconforming ) then
+!$omp do schedule(runtime) private(m)
+            do fID = 1, size(mesh % faces)
+               if (mesh % faces(fID) % MortarType /= MORTAR_BIG) cycle
+               do m = 1, 4
+                  if (mesh % faces(fID) % Mortar(m) == 0) cycle
+                  associate(f => mesh % faces(fID))
+                  call f % AdaptGradientsToMortarFace(nGradEqn, f % Nf(1), f % Nf(2), f % storage(1) % U_x, f % storage(1) % U_y, &
+                                                      f % storage(1) % U_z, 1, mesh % faces(f % Mortar(m)))
+                  end associate
+               end do
+            end do
+!$omp end do
+         end if
+!
 !        Rotary periodic faces: rotate the gradients of side 2 into the frame of side 1. As in BR1, this
 !        is done last: the face integrals above add side 2's lifting (unStar, in side 2's frame) to them
 !        --------------------------------------------------------------------------------------------------
