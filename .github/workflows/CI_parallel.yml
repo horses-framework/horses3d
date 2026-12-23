@@ -1224,16 +1224,45 @@ jobs:
         if: '!cancelled()'
 
 #
-# 42) Rotary periodic
-# ----------------
+# 42) Single rotating reference blade
+# --------------------------------------------
+      - name: Generate SRFBlade mesh
+        working-directory: ./Solver/test/NavierStokes/SRFBlade
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/srf-blade/srf_blade.py" -o MESH/SRFBlade.msh
+        if: '!cancelled()'
 
-      - name: Setup RotaryPeriodic
-        working-directory: ./Solver/test/NavierStokes/RotaryPeriodic
+      - name: Build SRFBlade
+        working-directory: ./Solver/test/NavierStokes/SRFBlade/SETUP
         run: |
           source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run SRFBlade
+        working-directory: ./Solver/test/NavierStokes/SRFBlade
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 64 ./horses3d.ns SRFBlade.control
+        if: '!cancelled()'
+
+#
+# 43) Rotary periodic
+# ----------------
+
+      - name: Generate RotaryPeriodic mesh
+        working-directory: ./Solver/test/NavierStokes/RotaryPeriodic
+        run: |
           mkdir -p MESH
           "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/rotary-periodic/rotary_periodic.py" -o MESH/RotaryPeriodic.msh
-          (cd SETUP && make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES EXTRA_FFLAGS="${{ env.EXTRA_COV }}")
+        if: '!cancelled()'
+
+      - name: Build RotaryPeriodic
+        working-directory: ./Solver/test/NavierStokes/RotaryPeriodic/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
         if: '!cancelled()'
 
       - name: Run RotaryPeriodic
@@ -1241,6 +1270,56 @@ jobs:
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           mpiexec -n 64 ./horses3d.ns RotaryPeriodic.control
+        if: '!cancelled()'
+
+#
+# 44) SRF Periodic
+# ----------------
+
+      - name: Generate SRFPeriodic mesh
+        working-directory: ./Solver/test/NavierStokes/SRFPeriodic
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/rotary-periodic/rotary_periodic.py" -o MESH/SRFPeriodic.msh
+        if: '!cancelled()'
+
+      - name: Build SRFPeriodic
+        working-directory: ./Solver/test/NavierStokes/SRFPeriodic/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run SRFPeriodic
+        working-directory: ./Solver/test/NavierStokes/SRFPeriodic
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 64 ./horses3d.ns SRFPeriodic.control
+        if: '!cancelled()'
+
+#
+# 45) SRF Isentropic vortex (entropy conservation)
+# ------------------------------------------------
+
+      - name: Generate IsentropicVortexSRF mesh
+        working-directory: ./Solver/test/Euler/IsentropicVortexSRF
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/isentropic-vortex/isentropic_vortex_2d.py" -o MESH/IsentropicVortexSRF.msh
+        if: '!cancelled()'
+
+      - name: Build IsentropicVortexSRF
+        working-directory: ./Solver/test/Euler/IsentropicVortexSRF/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IsentropicVortexSRF
+        working-directory: ./Solver/test/Euler/IsentropicVortexSRF
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mpiexec -n 64 ./horses3d.ns IsentropicVortexSRF.control
         if: '!cancelled()'
 
 ########################################################################

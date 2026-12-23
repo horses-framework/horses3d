@@ -903,16 +903,46 @@ jobs:
         if: '!cancelled()'
 
 #
-# 39) Rotary periodic
-# ----------------
+# 39) Single rotating reference blade
+# ------------
 
-      - name: Setup RotaryPeriodic
-        working-directory: ./Solver/test/NavierStokes/RotaryPeriodic
+      - name: Generate SRFBlade mesh
+        working-directory: ./Solver/test/NavierStokes/SRFBlade
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/srf-blade/srf_blade.py" -o MESH/SRFBlade.msh
+        if: '!cancelled()'
+
+      - name: Build SRFBlade
+        working-directory: ./Solver/test/NavierStokes/SRFBlade/SETUP
         run: |
           source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run SRFBlade
+        working-directory: ./Solver/test/NavierStokes/SRFBlade
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns SRFBlade.control
+        if: '!cancelled()'
+
+#
+# 41) Rotary periodic
+# ----------------
+
+      - name: Generate RotaryPeriodic mesh
+        working-directory: ./Solver/test/NavierStokes/RotaryPeriodic
+        run: |
           mkdir -p MESH
           "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/rotary-periodic/rotary_periodic.py" -o MESH/RotaryPeriodic.msh
-          (cd SETUP && make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}")
+        if: '!cancelled()'
+
+      - name: Build RotaryPeriodic
+        working-directory: ./Solver/test/NavierStokes/RotaryPeriodic/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
         if: '!cancelled()'
 
       - name: Run RotaryPeriodic
@@ -958,6 +988,32 @@ jobs:
           source /opt/intel/oneapi/setvars.sh || true
           ./horses3d.ns MLRK_SpongeParticles.control
         if: '!cancelled()'
+
+#
+# 42) SRF Periodic
+# ----------------
+
+      - name: Generate SRFPeriodic mesh
+        working-directory: ./Solver/test/NavierStokes/SRFPeriodic
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/rotary-periodic/rotary_periodic.py" -o MESH/SRFPeriodic.msh
+        if: '!cancelled()'
+
+      - name: Build SRFPeriodic
+        working-directory: ./Solver/test/NavierStokes/SRFPeriodic/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run SRFPeriodic
+        working-directory: ./Solver/test/NavierStokes/SRFPeriodic
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns SRFPeriodic.control
+        if: '!cancelled()'
+
 
 #
 # CHECK CODE COVERAGE

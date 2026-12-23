@@ -98,6 +98,54 @@ In addition to this, the viscosity \(\mu_1\) can be set to "Smagorinsky" to use 
 \]
 
 
+### Single rotating reference frame (SRF)
+
+The compressible Navier-Stokes equations can be solved in a single reference frame rotating with a constant angular velocity \(\boldsymbol{\omega}\) around an axis through the point \(\boldsymbol{x}_0\). The absolute velocity formulation is used: 
+
+\[
+\begin{aligned}
+\partial_t \rho + \nabla \cdot (\rho \boldsymbol{u}_r) &= 0, \\[6pt]
+\partial_t (\rho \boldsymbol{u})
++ \nabla \cdot \left(\rho \boldsymbol{u}_r \boldsymbol{u} + p\boldsymbol{I}_3\right)
+&= \nabla \cdot \boldsymbol{\tau} -\rho\,(\boldsymbol{\omega}\times \boldsymbol{u}), \\[6pt]
+\partial_t (\rho E) + \nabla \cdot \left(\rho E\boldsymbol{u}_r + p\boldsymbol{u}\right)
+&= \nabla \cdot (\boldsymbol{\tau} \boldsymbol{u} ) - \nabla \cdot \boldsymbol{j}_h ,
+\end{aligned}
+\]
+
+with \(\boldsymbol{u}_r = \boldsymbol{u} - \boldsymbol{\omega}\times(\boldsymbol{x}-\boldsymbol{x}_0)\), where \(\boldsymbol{u}\) is the absolute velocity and \(\boldsymbol{u}_r\) the velocity relative to the rotating frame.
+
+```markdown
+srf enabled     = .true.
+rotation rate   = 62.83          ! rad/s
+rotation axis   = [0.0, 0.0, 1.0]
+rotation center = [0.0, 0.0, 0.0]
+
+#define boundary blade
+   type               = NoSlipWall
+   wall rotation rate = 62.83    ! rad/s, the wall rotates with the frame
+#end
+
+#define boundary casing
+   type               = NoSlipWall
+   wall rotation rate = 0.0      ! stationary wall
+#end
+```
+
+| Keyword            | Description | Default value |
+|--------------------|-------------|---------------|
+| srf enabled        | *LOGICAL*: Solve the equations in a single rotating reference frame. | .false. |
+| rotation rate      | *REAL*: Rotation rate of the reference frame around the rotation axis, in rad/s. Mandatory if `srf enabled = .true.` | -- |
+| rotation axis      | *REAL ARRAY(3)*: Rotation axis. | [0.0, 0.0, 1.0] |
+| rotation center    | *REAL ARRAY(3)*: A point of the rotation axis. | [0.0, 0.0, 0.0] |
+| wall rotation rate | *REAL*: (NoSlipWall and FreeSlipWall boundary blocks) Rotation rate of the wall around the rotation axis, in rad/s. The wall velocity is \(\omega_{wall}\,\boldsymbol{e}_{axis}\times(\boldsymbol{x}-\boldsymbol{x}_0)\). | 0.0 |
+
+Notes:
+
+- Only available for the compressible Navier-Stokes solver.
+- Riemann solvers: central, lax-friedrichs and roe. With the split-form discretization, the averaging can be standard, kennedy-gruber or chandrasekar.
+- SRF can be combined with periodic revolution boundaries (`periodic enabled = .true.`) to compute a single sector, see [boundary conditions](running-a-simulation.html).
+
 ### Acoustic
 
 The Ffowcs Williams and Hawkings (FWH) acoustic analogy is implemented as a complement to the compressible NS solver. It can run both during the execution of the NS (in-time) or as at a post-process step. The version implemented includes both the solid and permeable surface variations, but both of them for a static body subjected to a constant external flow, i.e. a wind tunnel case scenario. The specifications for the FWH are divided in two parts: the general definitions (including the surfaces) and the observers definitions. The former is detailed in the table below, while the latter are defined in a block section, similar to the monitors (see [monitors](monitors.html)):

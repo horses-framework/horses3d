@@ -103,6 +103,11 @@ jobs:
           echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" | sudo tee /etc/apt/sources.list.d/oneAPI.list
           sudo apt-get update
 
+      - name: Install gmsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gmsh
+
       - name: Install Intel oneAPI
       # UNCOMMENT TO USE CACHED IFORT
       #  if: (steps.cache-intel-compilers.outputs.cache-hit != 'true')
@@ -473,6 +478,31 @@ jobs:
         run: |
           source /opt/intel/oneapi/setvars.sh || true
           ./horses3d.ns Cylinder_ErrorEstimation_pAdaptationRL.control
+        if: '!cancelled()'
+
+#
+# 10) SRF Isentropic vortex (entropy conservation)
+# ------------------------------------------------
+
+      - name: Generate IsentropicVortexSRF mesh
+        working-directory: ./Solver/test/Euler/IsentropicVortexSRF
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/isentropic-vortex/isentropic_vortex_2d.py" -o MESH/IsentropicVortexSRF.msh
+        if: '!cancelled()'
+
+      - name: Build IsentropicVortexSRF
+        working-directory: ./Solver/test/Euler/IsentropicVortexSRF/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IsentropicVortexSRF
+        working-directory: ./Solver/test/Euler/IsentropicVortexSRF
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns IsentropicVortexSRF.control
         if: '!cancelled()'
 
 

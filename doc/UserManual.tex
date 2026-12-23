@@ -287,7 +287,7 @@ rotation center & \textit{REAL ARRAY(3)}: A point of the rotation axis. & [0.0, 
 \begin{itemize}
 \item The nodes of the two boundaries are matched by their radius and their axial position. The keyword `periodic relative tolerance' can also be used here.
 \item When \texttt{periodic enabled = .true.}, all the Periodic boundary pairs of the mesh are treated as periodic revolution boundaries. Translational and rotational periodicity cannot be combined in the same case.
-\item Periodic revolution boundaries are only available for the compressible Navier-Stokes solver.
+\item Periodic revolution boundaries are only available for the compressible Navier-Stokes solver. They can be combined with a single rotating reference frame (Section~\ref{sec:SRF}), sharing the same \texttt{rotation axis} and \texttt{rotation center}.
 \end{itemize}
 
 \vspace{0.5 in}
@@ -628,6 +628,59 @@ In addition to this, the viscosity~$\mu_1$ can be set to "Smagorinsky" to use th
 \begin{equation*}
     \mu = C_s^2 \Delta^2|S|^2, \quad \alpha = \alpha_1.
 \end{equation*}
+
+\subsection{Single rotating reference frame (SRF)}\label{sec:SRF}
+
+The compressible Navier-Stokes equations can be solved in a single reference frame rotating with a constant angular velocity $\boldsymbol{\omega}$ around an axis through the point $\boldsymbol{x}_0$. The absolute velocity formulation is used:
+\begin{subequations}
+\label{eq:NS_rotating}
+\begin{align}
+\partial_t \rho + \nabla \cdot (\rho \boldsymbol{u}_r) &= 0, \label{eq:NS_rot_cont}\\[6pt]
+\partial_t (\rho \boldsymbol{u})
++ \nabla \cdot \left(\rho \boldsymbol{u}_r \boldsymbol{u} + p\boldsymbol{I}_3\right)
+&= \nabla \cdot \boldsymbol{\tau} -\rho\,(\boldsymbol{\omega}\times \boldsymbol{u})
+, \label{eq:NS_rot_mom}\\[6pt]
+\partial_t (\rho E) + \nabla \cdot \left(\rho E\boldsymbol{u}_r + p\boldsymbol{u}\right)
+&= \nabla \cdot (\boldsymbol{\tau} \boldsymbol{u} ) - \nabla \cdot \boldsymbol{j}_h . \label{eq:NS_rot_en}
+\end{align}
+\end{subequations}
+with $\boldsymbol{u}_r = \boldsymbol{u} - \boldsymbol{\omega}\times(\boldsymbol{x}-\boldsymbol{x}_0)$, where $\boldsymbol{u}$ is the absolute velocity and $\boldsymbol{u}_r$ the velocity relative to the rotating frame. The keywords are listed in Table~\ref{tab:SRF}.
+
+\begin{lstlisting}
+srf enabled     = .true.
+rotation rate   = 62.83          ! rad/s
+rotation axis   = [0.0, 0.0, 1.0]
+rotation center = [0.0, 0.0, 0.0]
+
+#define boundary blade
+   type               = NoSlipWall
+   wall rotation rate = 62.83    ! rad/s, the wall rotates with the frame
+#end
+
+#define boundary casing
+   type               = NoSlipWall
+   wall rotation rate = 0.0      ! stationary wall
+#end
+\end{lstlisting}
+
+\begin{table}[h]
+\caption{Keywords for the single rotating reference frame.}\label{tab:SRF}
+\begin{tabular}{|p{4cm}|p{10cm}|p{2.2cm}|}
+\hline
+\multicolumn{1}{|c|}{\textbf{Keyword}} & \multicolumn{1}{c|}{\textbf{Description}} & \multicolumn{1}{c|}{\textbf{Default value}} \\ \hline
+srf enabled & \textit{LOGICAL}: Solve the equations in a single rotating reference frame. & .false. \\ \hline
+rotation rate & \textit{REAL}: Rotation rate of the reference frame around the rotation axis, in rad/s. Mandatory if \texttt{srf enabled = .true.} & -- \\ \hline
+rotation axis & \textit{REAL ARRAY(3)}: Rotation axis. & [0.0, 0.0, 1.0] \\ \hline
+rotation center & \textit{REAL ARRAY(3)}: A point of the rotation axis. & [0.0, 0.0, 0.0] \\ \hline
+wall rotation rate & \textit{REAL}: (NoSlipWall and FreeSlipWall boundary blocks) Rotation rate of the wall around the rotation axis, in rad/s. The wall velocity is $\omega_{wall}\,\boldsymbol{e}_{axis}\times(\boldsymbol{x}-\boldsymbol{x}_0)$. & 0.0 \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{itemize}
+\item Only available for the compressible Navier-Stokes solver.
+\item Riemann solvers: central, lax-friedrichs and roe. With the split-form discretization, the averaging can be standard, kennedy-gruber or chandrasekar.
+\item SRF can be combined with periodic revolution boundaries (\texttt{periodic enabled = .true.}) to compute a single sector, see Section~\ref{sec:PeriodicRevolution}.
+\end{itemize}
 
 \subsection{Acoustic}
 The Ffowcs Williams and Hawkings (FWH) acoustic analogy is implemented as a complement to the compressible NS solver. It can run both during the execution of the NS (in-time) or as at a post-process step. The version implemented includes both the solid and permeable surface variations, but both of them for a static body subjected to a constant external flow, i.e. a wind tunnel case scenario. The specifications for the FWH are divided in two parts: the general definitions (including the surfaces) and the observers definitions. The former is detailed in Table~\ref{tab:FWHKey}, while the latter are defined in a block section, similar to the monitors (see Chapter~\ref{sect:monitors}):
