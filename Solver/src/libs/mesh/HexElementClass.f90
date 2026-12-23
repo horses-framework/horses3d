@@ -446,9 +446,7 @@
          nullify (spAxi, spAeta, spAzeta)
          if (present(faces)) then 
             if (fL % MortarType == MORTAR_BIG) then 
-               if (fL % n_mpi_mortar .ne. 0) then 
-                  call fL   % AdaptGradientsToFace(nGradEqn, N(2), N(3), UxL , UyL , UzL , self % faceSide(ELEFT  ))
-               end if 
+               call fL   % AdaptGradientsToFace(nGradEqn, N(2), N(3), UxL , UyL , UzL , self % faceSide(ELEFT  ))
                do m=1,4
                   if (fL % Mortar(m) .ne. 0) then 
                      call fL % AdaptGradientsToMortarFace(nGradEqn, N(2), N(3), UxL , UyL , UzL , self % faceSide(ELEFT), faces(fL % Mortar(m)))
@@ -459,9 +457,7 @@
             end if 
 
             if (fR % MortarType == MORTAR_BIG) then 
-               if (fR % n_mpi_mortar .ne. 0) then 
-                  call fR   % AdaptGradientsToFace(nGradEqn, N(2), N(3), UxR , UyR , UzR , self % faceSide(ERIGHT  ))
-               end if 
+               call fR   % AdaptGradientsToFace(nGradEqn, N(2), N(3), UxR , UyR , UzR , self % faceSide(ERIGHT  ))
                do m=1,4
                   if (fR % Mortar(m) .ne. 0) then 
                      call fR % AdaptGradientsToMortarFace(nGradEqn, N(2), N(3), UxR , UyR , UzR , self % faceSide(ERIGHT), faces(fR % Mortar(m)))
@@ -472,9 +468,7 @@
             end if 
 
             if (fFR % MortarType == MORTAR_BIG) then 
-               if (fFR % n_mpi_mortar .ne. 0) then 
-                  call fFR   % AdaptGradientsToFace(nGradEqn, N(1), N(3), UxFR , UyFR , UzFR , self % faceSide(EFRONT  ))
-               end if 
+               call fFR   % AdaptGradientsToFace(nGradEqn, N(1), N(3), UxFR , UyFR , UzFR , self % faceSide(EFRONT  ))
                do m=1,4
                   if (fFR % Mortar(m) .ne. 0) then 
                      call fFR % AdaptGradientsToMortarFace(nGradEqn, N(1), N(3), UxFR , UyFR , UzFR , self % faceSide(EFRONT), faces(fFR % Mortar(m)))
@@ -485,9 +479,7 @@
             end if 
 
             if (fBK % MortarType == MORTAR_BIG) then 
-               if (fBK % n_mpi_mortar .ne. 0) then 
-                  call fBK   % AdaptGradientsToFace(nGradEqn, N(1), N(3), UxBK , UyBK , UzBK , self % faceSide(EBACK  ))
-               end if 
+               call fBK   % AdaptGradientsToFace(nGradEqn, N(1), N(3), UxBK , UyBK , UzBK , self % faceSide(EBACK  ))
                do m=1,4
                   if (fBK % Mortar(m) .ne. 0) then 
                      call fBK % AdaptGradientsToMortarFace(nGradEqn, N(1), N(3), UxBK , UyBK , UzBK , self % faceSide(EBACK), faces(fBK % Mortar(m)))
@@ -498,9 +490,7 @@
             end if 
 
             if (fBOT % MortarType == MORTAR_BIG) then 
-               if (fBOT % n_mpi_mortar .ne. 0) then 
-                  call fBOT   % AdaptGradientsToFace(nGradEqn, N(1), N(2), UxBT , UyBT , UzBT , self % faceSide(EBOTTOM  ))
-               end if 
+               call fBOT   % AdaptGradientsToFace(nGradEqn, N(1), N(2), UxBT , UyBT , UzBT , self % faceSide(EBOTTOM  ))
                do m=1,4
                   if (fBOT % Mortar(m) .ne. 0) then 
                      call fBOT % AdaptGradientsToMortarFace(nGradEqn, N(1), N(2), UxBT , UyBT , UzBT , self % faceSide(EBOTTOM), faces(fBOT % Mortar(m)))
@@ -511,9 +501,7 @@
             end if 
 
             if (fT % MortarType == MORTAR_BIG) then 
-               if (fT % n_mpi_mortar .ne. 0) then 
-                  call fT   % AdaptGradientsToFace(nGradEqn, N(1), N(2), UxT , UyT , UzT , self % faceSide(ETOP  ))
-               end if 
+               call fT   % AdaptGradientsToFace(nGradEqn, N(1), N(2), UxT , UyT , UzT , self % faceSide(ETOP  ))
                do m=1,4
                   if (fT % Mortar(m) .ne. 0) then 
                      call fT % AdaptGradientsToMortarFace(nGradEqn, N(1), N(2), UxT , UyT , UzT , self % faceSide(ETOP), faces(fT % Mortar(m)))

@@ -93,6 +93,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
             ./NavierStokes/LambVector \
             ./NavierStokes/hMortars_MMS \
             ./NavierStokes/MLRK_hMortars \
+            ./hMortarsBox \
             ./NavierStokes/LambVectorCube \
             ./NavierStokes/RotaryPeriodic \
             ./NavierStokes/MLRK_RotaryPeriodic \

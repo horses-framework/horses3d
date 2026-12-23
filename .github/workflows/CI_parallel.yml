@@ -10,7 +10,7 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, 347-merge-mortars-to-master ]
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -1404,6 +1404,37 @@ jobs:
           mkdir -p MESH
           ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
           mpiexec -n 4 ./horses3d.ns MLRK_hMortars.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+#
+# 42c) h-mortars on the six sides of a refined cell, for all the solvers (serial and parallel)
+# --------------------------------------------------------------------------------------------
+#
+      - name: Build hMortarsBox
+        working-directory: ./Solver/test/hMortarsBox/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_METIS=YES WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run hMortarsBox (all solvers, serial and parallel)
+        working-directory: ./Solver/test/hMortarsBox
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          sed 's/"NS"/"NSSA"/' hMortarsBox.control > nssa.control
+          sed 's/lax-friedrichs/exact/' hMortarsBox.control > ins.control
+          sed 's/= IP/= BR1/' ins.control > mu.control
+          sed 's/= IP/= BR2/' hMortarsBox.control > BR2.control
+          sed 's/= explicit/= implicit/' hMortarsBox.control > implicit.control
+          for n in 1 4; do
+            mpiexec -n $n ./horses3d.ns hMortarsBox.control
+            mpiexec -n $n ./horses3d.ns BR2.control
+            mpiexec -n $n ./horses3d.nssa nssa.control
+            mpiexec -n $n ./horses3d.ins ins.control
+            mpiexec -n $n ./horses3d.mu mu.control
+            mpiexec -n $n ./horses3d.caa hMortarsBox.control
+          done
+          mpiexec -n 1 ./horses3d.ns implicit.control
         if: "!cancelled() && matrix.hdf5 == 'YES'"
 
 #
