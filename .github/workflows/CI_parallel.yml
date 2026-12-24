@@ -1513,6 +1513,8 @@ jobs:
           sed 's/= IP/= BR1/' ins.control > mu.control
           sed 's/= IP/= BR2/' hMortarsBox.control > BR2.control
           sed 's/= explicit/= implicit/' hMortarsBox.control > implicit.control
+          for c in hMortarsBox BR2 mu; do sed 's/= RK3/= multi level rk3/' $c.control > mlrk_$c.control; done
+          sed 's/= IP/= BR1/' mlrk_hMortarsBox.control > mlrk_BR1.control
           for n in 1 4; do
             mpiexec -n $n ./horses3d.ns hMortarsBox.control
             mpiexec -n $n ./horses3d.ns BR2.control
@@ -1520,6 +1522,8 @@ jobs:
             mpiexec -n $n ./horses3d.ins ins.control
             mpiexec -n $n ./horses3d.mu mu.control
             mpiexec -n $n ./horses3d.caa hMortarsBox.control
+            for c in hMortarsBox BR1 BR2; do mpiexec -n $n ./horses3d.ns mlrk_$c.control; done
+            mpiexec -n $n ./horses3d.mu mlrk_mu.control
           done
           mpiexec -n 1 ./horses3d.ns implicit.control
         if: "!cancelled() && matrix.hdf5 == 'YES'"

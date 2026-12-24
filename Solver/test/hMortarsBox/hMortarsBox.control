@@ -32,6 +32,11 @@ Shock second method    = Non-filtered
 Shock viscous flux 2   = Physical
 Shock mu 2             = 1.0e-2
 
+!--- Explicit method: the CI also runs "multi level rk3", with the small elements in a higher level
+explicit method          = RK3
+cfl cut-off              = 0.04
+mlrk interface tolerance = 0.7
+
 !--- Implicit runs
 bdf order             = 1
 linear solver         = matrix-free gmres
