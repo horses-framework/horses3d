@@ -198,16 +198,17 @@ subroutine UserDefinedFinalize(mesh, time, iter, maxResidual, PHYSICS, monitors,
    type(Multiphase_t),     intent(in) :: multiphase_
 #endif
    type(FTAssertionsManager), pointer :: sharedManager
-   real(kind=RP)                      :: total, L2
+   real(kind=RP)                      :: total, L2, tol
 #if defined(SPALARTALMARAS)
    real(kind=RP), parameter :: L2ref(*) = [1.0709038217929437E+02_RP]
 #elif defined(NAVIERSTOKES)
    real(kind=RP), parameter :: L2ref(*) = [1.0696021989858967E+02_RP, 1.0695941644117057E+02_RP, &
-                                       1.0696023706455119E+02_RP]   ! IP, implicit IP, BR2
+                                       1.0696023706455119E+02_RP, 1.0696022008787406E+02_RP, &
+                                       1.0696024436528617E+02_RP, 1.0696023725885736E+02_RP]   ! IP, implicit IP, BR2, MLRK (IP, BR1, BR2)
 #elif defined(INCNS)
    real(kind=RP), parameter :: L2ref(*) = [7.9946699266555825E+00_RP]
 #elif defined(MULTIPHASE)
-   real(kind=RP), parameter :: L2ref(*) = [6.7734130239859489E+00_RP]
+   real(kind=RP), parameter :: L2ref(*) = [6.7734130239859489E+00_RP, 6.7734130266303385E+00_RP]   ! RK3, MLRK
 #else
    real(kind=RP), parameter :: L2ref(*) = [1.0486229635037283E+00_RP]
 #endif
@@ -217,7 +218,8 @@ subroutine UserDefinedFinalize(mesh, time, iter, maxResidual, PHYSICS, monitors,
 
    call initializeSharedAssertionsManager
    sharedManager => sharedAssertionsManager()
-   call FTAssertEqual(expectedValue = total0 + 1.0_RP, actualValue = total + 1.0_RP, tol = 1.0e-12_RP, msg = "Conservation")
+   tol = merge(1.0e-8_RP, 1.0e-12_RP, allocated(mesh % MLRK % ML_Level))   ! MLRK is not conservative between levels
+   call FTAssertEqual(expectedValue = total0 + 1.0_RP, actualValue = total + 1.0_RP, tol = tol, msg = "Conservation")
    call FTAssert(test = any(abs(L2 - L2ref) <= 1.0e-12_RP * L2ref), msg = "L2 norm of the solution")
    call sharedManager % summarizeAssertions(title = "h-mortars box", iUnit = STD_OUT)
    if ( sharedManager % numberOfAssertionFailures() /= 0 ) error stop 99
