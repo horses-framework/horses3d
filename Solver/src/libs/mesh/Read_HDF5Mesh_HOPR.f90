@@ -530,6 +530,7 @@ contains
       
       call self % ExportBoundaryMesh (trim(fileName))
 
+      self % numBFacePoints=numBFacePoints 
 #else
       error stop ':: HDF5 is not linked correctly'
 #endif
@@ -1065,6 +1066,7 @@ subroutine ConstructMeshPartition_FromHDF5File_( self, fileName, nodes, Nx, Ny, 
 !     --------------------
       call self % PrepareForIO
 
+      self % numBFacePoints=numBFacePoints 
 
 #else
       error stop ':: HDF5 is not linked correctly'

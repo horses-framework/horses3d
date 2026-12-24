@@ -1,0 +1,72 @@
+!
+! Navier-Stokes manufactured solution through a sliding mesh (rotor r < 1.8, axis z, omega = 5).
+! CI case: sequential, polynomial order 1, BR1. Gauss nodes, 10 steps.
+! The mesh is generated with horses3d-meshes/circle-sliding/circle_sliding_z.py -> MESH/circle_sliding_z.msh
+!
+Flow equations        = "NS"
+mesh file name        = "MESH/circle_sliding_z.msh"
+periodic relative tolerance = .true.
+
+Polynomial order      = 1
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/Sliding_MMS_p1.hsol"
+restart file name     = "RESULTS/Sliding_MMS_p1.hsol"
+restart               = .false.
+
+! The sliding mesh only advances with explicit RK3 and a fixed dt
+simulation type       = time-accurate
+time integration      = explicit
+explicit method       = RK3
+dt                    = 1.0d-4
+final time            = 1.0
+Number of time steps  = 10
+Output Interval       = 10
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+mach number           = 0.3
+Reynolds number       = 1600.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = lax-friedrichs
+viscous discretization = "BR1"
+
+#define SlidingMesh
+  center        = [0.0d0, 0.0d0]
+  radius        = 1.8000001d0   ! just above the mesh circle: some of its nodes are 1 ulp above 1.8
+  angle         = 5.0d-4
+  rotation axis = z
+#end
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end

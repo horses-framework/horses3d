@@ -11,7 +11,7 @@
       public   HMESH_BOUNDARY, HMESH_MPI, emptyBCName
       public   EFRONT, EBACK, EBOTTOM, ERIGHT, ETOP, ELEFT
       public   SPECMESH, HOPRMESH, GMSHMESH, MORTAR_NONE
-      public   MORTAR_BIG, MORTAR_SMALL4
+      public   MORTAR_BIG, MORTAR_SMALL4, MORTAR_SLIDING
       public   small2big, big2small
    
       public indexesOnOtherFace, leftIndexes2Right, coordRotation
@@ -29,6 +29,7 @@
       integer, parameter :: MORTAR_NONE     = 0       ! No mortar, h-conforming face
       integer, parameter :: MORTAR_BIG      = 1       ! Big mortar (master) face 
       integer, parameter :: MORTAR_SMALL4   = 2       ! Small mortar (slave) face 
+      integer, parameter :: MORTAR_SLIDING  = 3       ! Sliding mortar
 
       integer, parameter :: small2big       = 0
       integer, parameter :: big2small       = 1
