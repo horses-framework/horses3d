@@ -90,7 +90,7 @@
 
             <li class="list-inline-item" id="statements"><i class="fa fa-list-ol"></i>
               <a data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-html="true"
-                 title=" 1.9% of total for procedures.">17 statements</a>
+                 title=" 2.3% of total for procedures.">21 statements</a>
             </li>
 
             <li class="list-inline-item" id="source-file">
@@ -204,7 +204,7 @@
         </tr>
         <tr>
             <td>
-              <span class="anchor" id="variable-mesh~29"></span>
+              <span class="anchor" id="variable-mesh~10"></span>
               class(HexMesh),
             </td>
 <td>intent(inout),</td>
@@ -286,7 +286,8 @@
 <span class="w">         </span><span class="n">meshFaceIDs</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">elements</span><span class="p">(</span><span class="n">eID</span><span class="p">)</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faceIDs</span>
 
 <span class="c">!$omp task depend(inout:elements(eID))</span>
-<span class="w">         </span><span class="k">call </span><span class="n">elements</span><span class="p">(</span><span class="n">eID</span><span class="p">)</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">ProlongSolutionToFaces</span><span class="p">(</span><span class="n">NCONS</span><span class="p">,&amp;</span>
+<span class="w">         </span><span class="k">if</span><span class="w"> </span><span class="p">(.</span><span class="nb">not</span><span class="p">.</span><span class="n">mesh</span><span class="p">%</span><span class="n">nonconforming</span><span class="p">)</span><span class="w"> </span><span class="k">then</span>
+<span class="k">         call </span><span class="n">elements</span><span class="p">(</span><span class="n">eID</span><span class="p">)</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">ProlongSolutionToFaces</span><span class="p">(</span><span class="n">NCONS</span><span class="p">,&amp;</span>
 <span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">1</span><span class="p">)),&amp;</span>
 <span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">2</span><span class="p">)),&amp;</span>
 <span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">3</span><span class="p">)),&amp;</span>
@@ -294,6 +295,17 @@
 <span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">5</span><span class="p">)),&amp;</span>
 <span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">6</span><span class="p">)),&amp;</span>
 <span class="w">                                                             </span><span class="n">computeQdot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">TRUE</span><span class="p">.)</span>
+<span class="w">         </span><span class="k">else </span>
+<span class="k">        call </span><span class="n">elements</span><span class="p">(</span><span class="n">eID</span><span class="p">)</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">ProlongSolutionToFaces</span><span class="p">(</span><span class="n">NCONS</span><span class="p">,&amp;</span>
+<span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">1</span><span class="p">)),&amp;</span>
+<span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">2</span><span class="p">)),&amp;</span>
+<span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">3</span><span class="p">)),&amp;</span>
+<span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">4</span><span class="p">)),&amp;</span>
+<span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">5</span><span class="p">)),&amp;</span>
+<span class="w">                                                            </span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">(</span><span class="n">meshFaceIDs</span><span class="p">(</span><span class="mi">6</span><span class="p">)),&amp;</span>
+<span class="w">                                                            </span><span class="n">computeQdot</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">.</span><span class="n">TRUE</span><span class="p">.,&amp;</span>
+<span class="w">                                                            </span><span class="n">faces</span><span class="o">=</span><span class="n">mesh</span><span class="w"> </span><span class="p">%</span><span class="w"> </span><span class="n">faces</span><span class="p">)</span>
+<span class="w">         </span><span class="k">end if</span><span class="w"> </span>
 
 <span class="w">         </span><span class="c">! if ( computeGradients ) then</span>
 <span class="w">         </span><span class="c">!    call elements(eID) % ProlongGradientsToFaces(NGRAD, mesh % faces(meshFaceIDs(1)),&amp;</span>
@@ -332,7 +344,7 @@
             <p class="text-end">
               Documentation generated by
               <a href="https://github.com/Fortran-FOSS-Programmers/ford">FORD</a>
- on 2026-12-10 10:30 +0000             </p>
+ on 2026-12-25 10:01 +0000             </p>
           </div>
         </div>
         <br>
