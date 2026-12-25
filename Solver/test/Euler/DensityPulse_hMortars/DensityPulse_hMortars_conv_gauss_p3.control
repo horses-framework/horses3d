@@ -1,0 +1,65 @@
+!
+! Density pulse advected diagonally, with velocity (1,1,0), through a non-conforming mesh with hanging nodes (2:1 h-mortars).
+! p-convergence study, polynomial order 3: one period (t = 6): the pulse crosses each of the four mortar planes (|y| = 1.5, 1.9) once.
+! Gauss nodes: the mortar flux projection is exact for them, unlike Gauss-Lobatto (README, appendix A).
+! The mesh is taken from the horses3d-meshes repository:
+!     horses3d-meshes/cartesian-band-hanging-nodes/BAND_mesh.h5  ->  MESH/BAND_mesh.h5
+!
+Flow equations        = "Euler"
+mesh file name        = "MESH/BAND_mesh.h5"
+periodic relative tolerance = .true.
+
+Polynomial order      = 3
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/DensityPulse_hMortars_conv_gauss_p3.hsol"
+restart file name     = "RESULTS/DensityPulse_hMortars_conv_gauss_p3.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+final time            = 6.0
+cfl                   = 0.3
+Number of time steps  = 10000000
+Output Interval       = 1000
+autosave mode         = time
+autosave interval     = 0.1
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+mach number           = 0.5
+Reynolds number       = 0.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = roe
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end

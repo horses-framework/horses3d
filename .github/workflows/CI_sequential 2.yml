@@ -9,7 +9,7 @@ on:
   push:
     branches: [ master ]
   pull_request:
-    branches: [ master ]
+    branches: [ master, 347-merge-mortars-to-master ]
 
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
@@ -958,6 +958,96 @@ jobs:
           source /opt/intel/oneapi/setvars.sh || true
           ./horses3d.ns MLRK_SpongeParticles.control
         if: '!cancelled()'
+
+#
+# 39) Density pulse with h-mortars (hanging nodes)
+# ------------------------------------------------
+# Gauss nodes.
+# This test case needs hdf5, which is only available with gfortran in the github actions
+# The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build DensityPulse_hMortars
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: ('!cancelled()' && matrix.hdf5 == 'YES')
+
+      - name: Run DensityPulse_hMortars p=1
+        working-directory: ./Solver/test/Euler/DensityPulse_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          ./horses3d.ns DensityPulse_hMortars_p1.control
+        if: ('!cancelled()' && matrix.hdf5 == 'YES')
+
+#
+# 40) Navier-Stokes manufactured solution with h-mortars (hanging nodes)
+# ----------------------------------------------------------------------
+# Gauss nodes, 10 steps.
+# This test case needs hdf5, which is only available with gfortran in the github actions
+# The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build hMortars_MMS
+        working-directory: ./Solver/test/NavierStokes/hMortars_MMS/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: ('!cancelled()' && matrix.hdf5 == 'YES')
+
+      - name: Run hMortars_MMS p=1
+        working-directory: ./Solver/test/NavierStokes/hMortars_MMS
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          ./horses3d.ns hMortars_MMS_p1.control
+        if: ('!cancelled()' && matrix.hdf5 == 'YES')
+
+#
+# 41) MLRK with h-mortars whose small elements lie at different levels
+# --------------------------------------------------------------------
+#    This test case needs hdf5, which is only available with gfortran in the github actions
+#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build MLRK_hMortars (Euler)
+        working-directory: ./Solver/test/Euler/MLRK_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run MLRK_hMortars (Euler)
+        working-directory: ./Solver/test/Euler/MLRK_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          ./horses3d.ns MLRK_hMortars.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+#
+# 42) MLRK with h-mortars whose small elements lie at different levels, Navier-Stokes
+# -----------------------------------------------------------------------------------
+#    This test case needs hdf5, which is only available with gfortran in the github actions
+#    The mesh is taken from the horses3d-meshes repository (see the top of the file)
+#
+      - name: Build MLRK_hMortars (Navier-Stokes)
+        working-directory: ./Solver/test/NavierStokes/MLRK_hMortars/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} WITH_HDF5=${{matrix.hdf5}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
+
+      - name: Run MLRK_hMortars (Navier-Stokes)
+        working-directory: ./Solver/test/NavierStokes/MLRK_hMortars
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          mkdir -p MESH
+          ln -sf "$HORSES3D_MESHES_DIR/cartesian-band-hanging-nodes/BAND_mesh.h5" MESH/
+          ./horses3d.ns MLRK_hMortars.control
+        if: "!cancelled() && matrix.hdf5 == 'YES'"
 
 #
 # CHECK CODE COVERAGE

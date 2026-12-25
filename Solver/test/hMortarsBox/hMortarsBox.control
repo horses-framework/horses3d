@@ -1,0 +1,113 @@
+! Smooth flow through 4:1 h-mortars on the six sides of a refined cell. One file for all the solvers, except for
+! the flow equations (NSSA in horses3d.nssa), the Riemann solver (exact in horses3d.ins and horses3d.mu) and the
+! viscous discretization (BR1 in horses3d.mu).
+Flow equations        = "NS"
+mesh file name        = "../TestMeshes/Box27Mortars.h5"
+Polynomial order      = 2
+Discretization nodes  = "Gauss"
+solution file name    = "RESULTS/hMortarsBox.hsol"
+restart file name     = "RESULTS/hMortarsBox.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+time integration      = explicit
+final time            = 1.0
+dt                    = 1.0e-3
+Number of time steps  = 10
+Output Interval       = 10
+Convergence tolerance = 1.d-10
+
+mach number           = 0.3
+Reynolds number       = 100.0
+riemann solver        = lax-friedrichs
+viscous discretization = IP
+
+!--- Constant artificial viscosity (horses3d.ns, horses3d.nssa)
+Enable shock-capturing = .true.
+Shock sensor           = ones
+Sensor variable        = rho
+Sensor lower limit     = 0.25
+Sensor higher limit    = 0.75
+Shock second method    = Non-filtered
+Shock viscous flux 2   = Physical
+Shock mu 2             = 1.0e-2
+
+!--- Explicit method: the CI also runs "multi level rk3", with the small elements in a higher level
+explicit method          = RK3
+cfl cut-off              = 0.04
+mlrk interface tolerance = 0.7
+
+!--- Implicit runs
+bdf order             = 1
+linear solver         = matrix-free gmres
+preconditioner        = Block-Jacobi
+newton tolerance      = 1.d-10
+#define jacobian
+  type = 2
+#end
+
+!--- horses3d.ins
+Density (kg/m^3)      = 1.0
+Viscosity (Pa.s)      = 0.01
+Artificial compressibility factor = 10.0
+
+!--- horses3d.mu
+Fluid 1 Density (kg/m^3)     = 1.0
+Fluid 2 Density (kg/m^3)     = 2.0
+Fluid 1 Viscosity (Pa.s)     = 0.01
+Fluid 2 Viscosity (Pa.s)     = 0.01
+Velocity direction           = [1,0,0]
+artificial sound speed square (m/s) = 10.0
+interface width (m)          = 1.0
+interface tension (N/m)      = 0.01
+chem characteristic time (s) = 1.0e5
+Cahn-Hilliard discretization = BR1
+
+!--- horses3d.caa
+base solver  = ns
+qBase        = uniform
+qBase vector = [1.0d0, 0.0d0, 0.2d0, 0.1d0, 1.0d0, 1.4d0]
+
+!--- Ffowcs Williams-Hawkings (horses3d.ns)
+acoustic analogy       = FWH
+acoustic solid surface = [left]
+
+#define boundary left
+  type = FreeSlipWall
+#end
+#define boundary right
+  type = FreeSlipWall
+#end
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define surface monitor 1
+  Name = drag
+  Marker = left
+  Variable = drag
+  Direction = [1.0,0.0,0.0]
+  Reference surface = 1.0
+#end
+#define surface monitor 2
+  Name = pressure
+  Marker = left
+  Variable = pressure-average
+#end
+#define acoustic observer 1
+  Name = observer
+  Position = [-1000.0,0.0,0.0]
+#end

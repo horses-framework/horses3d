@@ -339,7 +339,8 @@ Module DGSEMClass
 !
       if (MPI_Process % isRoot) write(STD_OUT,'(/,5X,A)') "Reading mesh..."
       CALL constructMeshFromFile( self % mesh, self % mesh % meshFileName, CurrentNodes, Nx, Ny, Nz, MeshInnerCurves , dir2D, useRelaxPeriodic, success )
-      if (.not. self % mesh % child) call mpi_partition % ConstructGeneralInfo (self % mesh % no_of_allElements)   
+      if (.not. self % mesh % child) call mpi_partition % ConstructGeneralInfo (self % mesh % no_of_allElements) 
+      
 !     
 !     Immersed boundary method parameter
 !     -----------------------------------
@@ -525,7 +526,8 @@ Module DGSEMClass
 	  else 
 		 destMonitor = .TRUE.
       end if
-	  ! Destruct Mesh 
+
+	  ! Destruct Mesh
       call self % mesh % destruct
 	  
       if ( destMonitor) then

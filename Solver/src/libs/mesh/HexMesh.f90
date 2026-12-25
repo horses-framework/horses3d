@@ -24,6 +24,7 @@ MODULE HexMeshClass
       use BoundaryConditions,               only: BCs
       use IntegerDataLinkedList           , only: IntegerDataLinkedList_t
       use PartitionedMeshClass            , only: mpi_partition
+      use InterpolationMatrices           , only: Tset, TsetM
       use IBMClass
 #if defined(NAVIERSTOKES)
       use WallDistance
@@ -36,7 +37,7 @@ MODULE HexMeshClass
       private
       public      HexMesh
       public      Neighbor_t, NUM_OF_NEIGHBORS
-	  public      MultiLevel_RK
+   	  public      MultiLevel_RK
       public      ML_MAXDEPTH, ML_E, ML_E_SEQ, ML_E_MPI, ML_F, ML_F_INTERIOR, ML_F_BOUNDARY, ML_F_MPI, ML_NLISTS
 
       public      GetOriginalNumberOfFaces
@@ -132,6 +133,10 @@ MODULE HexMeshClass
          integer,                     allocatable  :: HO_ElementsSequential(:) !List of sequential elements with polynomial order greater than 1
          integer,                     allocatable  :: elements_acoustics(:)    !List of elements with acoustic polynomial order adaptation
          integer,                     allocatable  :: elements_aerodynamics(:) !List of elements with standard polynomial order adaptation
+         logical                                   :: nonconforming= .FALSE. 
+         integer                                   :: nMasterMortars 
+         integer                                   :: nSlaveFaces 
+
          contains
             procedure :: destruct                      => HexMesh_Destruct
             procedure :: Describe                      => HexMesh_Describe
@@ -190,9 +195,17 @@ MODULE HexMeshClass
             procedure :: UpdateMPIFacesSolution        => HexMesh_UpdateMPIFacesSolution
             procedure :: UpdateMPIFacesGradients       => HexMesh_UpdateMPIFacesGradients
             procedure :: UpdateMPIFacesAviscflux       => HexMesh_UpdateMPIFacesAviscflux
+            procedure :: UpdateMPIFacesMortarflux      => HexMesh_UpdateMPIFacesMortarflux
+            procedure :: UpdateMPIFacesGradMortarflux  => HexMesh_UpdateMPIFacesGradMortarflux
+            procedure :: UpdateMPIFacesMortarfluxJac   => HexMesh_UpdateMPIFacesMortarfluxJac 
+            procedure :: UpdateMPIFacesGradMortarfluxJac  => HexMesh_UpdateMPIFacesGradMortarfluxJac 
             procedure :: GatherMPIFacesSolution        => HexMesh_GatherMPIFacesSolution
             procedure :: GatherMPIFacesGradients       => HexMesh_GatherMPIFacesGradients
             procedure :: GatherMPIFacesAviscFlux       => HexMesh_GatherMPIFacesAviscFlux
+            procedure :: GatherMPIFacesMortarFlux      => HexMesh_GatherMPIFacesMortarFlux
+            procedure :: GatherMPIFacesGradMortarFlux  => HexMesh_GatherMPIFacesGradMortarFlux
+            procedure :: GatherMPIFacesMortarFluxJac   => HexMesh_GatherMPIFacesMortarFluxJac 
+            procedure :: GatherMPIFacesGradMortarFluxJac  => HexMesh_GatherMPIFacesGradMortarFluxJac 
             procedure :: FindPointWithCoords           => HexMesh_FindPointWithCoords
             procedure :: FindPointWithCoordsInNeighbors=> HexMesh_FindPointWithCoordsInNeighbors
             procedure :: ComputeWallDistances          => HexMesh_ComputeWallDistances
@@ -380,47 +393,119 @@ MODULE HexMeshClass
          CALL release(table)
 
       end function GetOriginalNumberOfFaces
-
-      SUBROUTINE ConstructFaces( self, success )
 !
-!     -------------------------------------------------------------
-!     Go through the elements and find the unique faces in the mesh
-!     -------------------------------------------------------------
+!////////////////////////////////////////////////////////////////////////
 !
-         use IntegerArrayLinkedListTable
-         IMPLICIT NONE
-         TYPE(HexMesh) :: self
-         LOGICAL       :: success
+!  ConstructFaces
+!
+!  Go through the elements and find the unique faces in the mesh.
+!
+!  Handles three kinds of faces, driven by elements(eID) % MortarFaces(faceNumber):
+!     == 0        -> regular (conforming) face
+!     == 1        -> big "master" mortar face: build it plus its 4 small slave faces
+!     >= 2        -> small "slave" mortar face owned by another side / process
+!
+!  Optional arguments (present only for the non-conforming / MPI octree path):
+!     numberOfElements        -> if present, the mesh is treated as non-conforming
+!     HorsesMortars           -> mortar connectivity table (6 x 6*nElements)
+!     globalToLocalElementID  -> maps a global element ID to its local ID,
+!                                or -1 if the element is not on this process
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE ConstructFaces( self, success, numberOfElements, HorsesMortars, globalToLocalElementID )   !mod
+      use IntegerArrayLinkedListTable
+      IMPLICIT NONE
+!
+!     ---------
+!     Arguments
+!     ---------
+!
+      TYPE(HexMesh), target   :: self
+      LOGICAL                 :: success
+      INTEGER, optional       :: numberOfElements
+      INTEGER, optional       :: HorsesMortars(6, 6*SIZE( self % elements ))
+      INTEGER, optional       :: globalToLocalElementID(self % no_of_allElements)
+!
+!     ---------------
+!     Local variables
+!     ---------------
+!
+      INTEGER                 :: eID, eIDM, eIDMloc, faceNumber, faceNumberM
+      INTEGER                 :: faceID
+      INTEGER                 :: nodeIDs(8), faceNodeIDs(4), j, i, k, l
+      INTEGER                 :: MnodeIDs(8), MfaceNodeIDs(4)
+      type(Table_t)           :: table
+      logical                 :: ConformingMesh
+      INTEGER                 :: nbface, nintface, nmaster, nslave, nintfacec, mID
+      integer                 :: rotations(4)
+      Type(Face)              :: small(4)
+      Logical                 :: change_pos
+      integer                 :: inter_pos(4)
+!
+!     ----------------
+!     Initialization
+!     ----------------
+!
+      ConformingMesh = .TRUE.
+      nbface         = 0
+      nintface       = 0
+      nmaster        = 0
+      nslave         = 0
+      nintfacec      = 0
 
-         INTEGER                 :: eID, faceNumber
-         INTEGER                 :: faceID
-         INTEGER                 :: nodeIDs(8), faceNodeIDs(4), j
-         type(Table_t)           :: table
+      if (present(numberOfElements)) ConformingMesh = .FALSE.
 
-         table = Table_t(size(self % nodes))
+      table = Table_t(size(self % nodes))
 
-         self % numberOfFaces = 0
-         DO eID = 1, SIZE( self % elements )
+      self % numberOfFaces = 0
+!
+!     -----------------------------------
+!     Loop over every element and its faces
+!     -----------------------------------
+!
+      DO eID = 1, SIZE( self % elements )
 
-            nodeIDs = self % elements(eID) % nodeIDs
-            DO faceNumber = 1, 6
+         nodeIDs = self % elements(eID) % nodeIDs
+
+         DO faceNumber = 1, 6
+
+!           Regular face (MortarFaces == 0) or slave mortar (>= 2)
+
+            IF (self % elements(eID) % MortarFaces(faceNumber) == 0 .OR. &
+                self % elements(eID) % MortarFaces(faceNumber) >= 2) THEN   ! keep the same
+!
+!              Slave mortar whose neighbour is not on this process: skip it
+!
+               IF (self % elements(eID) % MortarFaces(faceNumber) >= 2 .AND. &
+                   .not. present(globalToLocalElementID)) CYCLE
+
+               IF (self % elements(eID) % MortarFaces(faceNumber) >= 2 .AND. &
+                   present(globalToLocalElementID)) THEN
+                  IF (globalToLocalElementID(HorsesMortars(3,(eID*6)-5+faceNumber-1)) .NE. -1) CYCLE
+               END IF
+
                DO j = 1, 4
                   faceNodeIDs(j) = nodeIDs(localFaceNode(j,faceNumber))
                END DO
 
                faceID = table % ContainsEntry(faceNodeIDs)
-               IF ( faceID .ne. 0 )     THEN
+
+               IF ( faceID .ne. 0 ) THEN
 !
 !                 --------------------------------------------------------------
-!                 Add this element to the slave side of the face associated with
-!                 these nodes.
+!                 Face already exists: add this element to its slave side
 !                 --------------------------------------------------------------
 !
+                  nintfacec = nintfacec + 1
+
                   self % faces(faceID) % elementIDs(2)  = eID
                   self % faces(faceID) % elementSide(2) = faceNumber
                   self % faces(faceID) % FaceType       = HMESH_INTERIOR
                   self % faces(faceID) % rotation       = faceRotation(masterNodeIDs = self % faces(faceID) % nodeIDs, &
                                                                        slaveNodeIDs  = faceNodeIDs                      )
+                  !self % faces(faceID) % rotation       = 0
+
                ELSE
 !
 !                 ------------------
@@ -428,80 +513,290 @@ MODULE HexMeshClass
 !                 ------------------
 !
                   self % numberOfFaces = self % numberOfFaces + 1
+                  nintface = nintface + 1
 
-                  IF(self % numberOfFaces > SIZE(self % faces))     THEN
-
+                  IF (self % numberOfFaces > SIZE(self % faces)) THEN
                      call table % Destruct
-                     PRINT *, "Too many faces for # of elements:", self % numberOfFaces, " vs ", SIZE(self % faces)
+                     PRINT *, "Too many faces for # of elements (interior):", self % numberOfFaces, " vs ", SIZE(self % faces)
+                     write(*,*) 'nintface=',         nintface
+                     write(*,*) 'nmaster=',          nmaster
+                     write(*,*) 'nslave=',           nslave
+                     write(*,*) 'nint_constructed=', nintfacec
                      success = .FALSE.
                      RETURN
                   END IF
 
-                  CALL self % faces(self % numberOfFaces) % Construct(ID  = self % numberOfFaces, &
-                                                                      nodeIDs = faceNodeIDs, &
-                                                                      elementID = eID,       &
-                                                                      side = faceNumber)
+                  CALL self % faces(self % numberOfFaces) % Construct(ID        = self % numberOfFaces, &
+                                                                      nodeIDs   = faceNodeIDs,          &
+                                                                      elementID = eID,                 &
+                                                                      side      = faceNumber)
 
-                  self % faces(self % numberOfFaces) % boundaryName = &
-                           self % elements(eID) % boundaryName(faceNumber)
+                  self % faces(self % numberOfFaces) % boundaryName = self % elements(eID) % boundaryName(faceNumber)
+                  self % faces(self % numberOfFaces) % MortarType     = MORTAR_NONE
 !
-!                 ----------------------------------------------
+!                 Slave mortar whose master is on another process
+!
+                  IF (self % elements(eID) % MortarFaces(faceNumber) >= 2 .AND. present(globalToLocalElementID)) THEN
+                     if (globalToLocalElementID(HorsesMortars(3,(eID*6)-5+faceNumber-1)) == -1) THEN
+                        self % faces(self % numberOfFaces) % FaceType       = HMESH_INTERIOR
+                        self % faces(self % numberOfFaces) % MortarType       = MORTAR_SMALL4
+                        self % faces(self % numberOfFaces) % Mortarpos      = MODULO(self % elements(eID) % MortarFaces(faceNumber),20)
+                        self % faces(self % numberOfFaces) % elementIDs(2)  = self % faces(self % numberOfFaces) % elementIDs(1)
+                        self % faces(self % numberOfFaces) % elementIDs(1)  = 0
+                        self % faces(self % numberOfFaces) % elementSide(2) = faceNumber
+                        !write(*,*) 'masterface in otherprocess'
+                     end if
+                  END IF
+!
 !                 Mark which face is associated with these nodes
-!                 ----------------------------------------------
 !
                   call table % AddEntry(faceNodeIDs)
+
                END IF
-            END DO
 
-         END DO
-
-         call table % Destruct
-
-      END SUBROUTINE ConstructFaces
-
-      subroutine GetElementsFaceIDs(self)
-         implicit none
-         type(HexMesh), intent(inout)  :: self
+            END IF
 !
-!        ---------------
-!        Local variables
-!        ---------------
+!           ============================================================
+!           Big mortar face (MortarFaces == 1):
+!           construct the master face and its 4 small slave faces
+!           ============================================================
 !
-         integer  :: fID, eL, eR, e, side
+            IF (self % elements(eID) % MortarFaces(faceNumber) == 1) THEN
 
-         do fID = 1, size(self % faces)
-            select case (self % faces(fID) % faceType)
-            case (HMESH_INTERIOR)
-               eL = self % faces(fID) % elementIDs(1)
-               eR = self % faces(fID) % elementIDs(2)
+               DO j = 1, 4
+                  faceNodeIDs(j) = nodeIDs(localFaceNode(j,faceNumber))
+               END DO
 
-               self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
-               self % elements(eR) % faceIDs(self % faces(fID) % elementSide(2)) = fID
-               self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
-               self % elements(eR) % faceSide(self % faces(fID) % elementSide(2)) = 2
+               self % numberOfFaces = self % numberOfFaces + 1
+               nmaster = nmaster + 1
 
-            case (HMESH_BOUNDARY)
-               eL = self % faces(fID) % elementIDs(1)
-               self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
-               self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
+               IF (self % numberOfFaces > SIZE(self % faces)) THEN
+                  call table % Destruct
+                  PRINT *, "Too many faces for # of elements (master):", self % numberOfFaces, " vs ", SIZE(self % faces)
+                  write(*,*) 'nintface=',         nintface
+                  write(*,*) 'nmaster=',          nmaster
+                  write(*,*) 'nslave=',           nslave
+                  write(*,*) 'nint_constructed=', nintfacec
+                  success = .FALSE.
+                  RETURN
+               END IF
 
-            case (HMESH_MPI)
-               side = maxloc(self % faces(fID) % elementIDs, 1)
+               CALL self % faces(self % numberOfFaces) % Construct(ID        = self % numberOfFaces, &
+                                                                   nodeIDs   = faceNodeIDs,          &
+                                                                   elementID = eID,                 &
+                                                                   side      = faceNumber)
 
-               e = self % faces(fID) % elementIDs(side)
-               self % elements(e) % faceIDs(self % faces(fID) % elementSide(side)) = fID
-               self % elements(e) % faceSide(self % faces(fID) % elementSide(side)) = side
-               self % elements(e) % hasSharedFaces = .true.
+               self % faces(self % numberOfFaces) % FaceType     = HMESH_INTERIOR
+               self % faces(self % numberOfFaces) % boundaryName = self % elements(eID) % boundaryName(faceNumber)
 
-            case (HMESH_UNDEFINED)
-               eL = self % faces(fID) % elementIDs(1)
-               self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
-               self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
+               call table % AddEntry(faceNodeIDs)
 
-            end select
-         end do
+               self % faces(self % numberOfFaces) % MortarType = MORTAR_BIG
+               mID = self % numberOfFaces
 
-      end subroutine GetElementsFaceIDs
+               allocate(self % faces(mID) % Mortar(4))
+
+               self % faces(mID) % Mortar = 0
+!
+!              ----------------------------------------
+!              Build the 4 small slave faces of this mortar
+!              ----------------------------------------
+!
+               DO l = 1, 4
+
+                  eIDM = HorsesMortars(l + 2, (eID*6)-5 + faceNumber-1)
+!
+!                 Slave element on another process: just count it and skip
+!
+                  IF (present(globalToLocalElementID)) THEN
+                     IF (globalToLocalElementID(eIDM) == -1) then
+
+                        self % faces(mID) % n_mpi_mortar = self % faces(mID) % n_mpi_mortar + 1
+                        cycle
+                     end if
+                  END IF
+
+                  self % numberOfFaces = self % numberOfFaces + 1
+                  nslave = nslave + 1
+                  self % faces(mID) % Mortar(l) = self % numberOfFaces
+
+                  IF (self % numberOfFaces > SIZE(self % faces)) THEN
+                     call table % Destruct
+                     PRINT *, "Too many faces for # of elements (slaves):", self % numberOfFaces, " vs ", SIZE(self % faces)
+                     write(*,*) 'nintface=',         nintface
+                     write(*,*) 'nmaster=',          nmaster
+                     write(*,*) 'nslave=',           nslave
+                     write(*,*) 'nint_constructed=', nintfacec
+                     success = .FALSE.
+                     RETURN
+                  END IF
+
+                  IF (eIDM == 0) THEN
+                     call table % Destruct
+                     PRINT *, "Mortar error:"
+                     success = .FALSE.
+                     RETURN
+                  END IF
+!
+!                 Face index on the small (slave) element: the slave side of eIDM
+!                 whose master element is eID. Do not assume that both elements
+!                 share the same local orientation (opposite local face index):
+!                 HOPR meshes do not guarantee it.
+!
+                  IF (present(globalToLocalElementID)) then
+                     eIDMloc = globalToLocalElementID(eIDM)
+                  ELSE
+                     eIDMloc = eIDM
+                  END IF
+
+                  faceNumberM = 0
+                  DO k = 1, 6
+                     IF (self % elements(eIDMloc) % MortarFaces(k) >= 2) THEN
+                        IF (HorsesMortars(3,(eIDMloc*6)-5+k-1) == self % elements(eID) % globID) THEN
+                           faceNumberM = k
+                           EXIT
+                        END IF
+                     END IF
+                  END DO
+
+                  IF (faceNumberM == 0) THEN
+                     call table % Destruct
+                     PRINT *, "Mortar error: slave side not found for element ", eIDM, " (master element ", &
+                              self % elements(eID) % globID, ")"
+                     success = .FALSE.
+                     RETURN
+                  END IF
+
+                  MnodeIDs = self % elements(eIDMloc) % nodeIDs
+
+                  DO j = 1, 4
+                     MfaceNodeIDs(j) = MnodeIDs(localFaceNode(j,faceNumberM))
+                  END DO
+!
+!                 Construct the small slave mortar.
+!                 Side (1) of a small slave mortar is always the big mortar.
+!
+                  CALL self % faces(self % numberOfFaces) % Construct(ID        = self % numberOfFaces, &
+                                                                      nodeIDs   = MfaceNodeIDs,         &
+                                                                      elementID = eID,                 &
+                                                                      side      = faceNumber)
+
+                  IF (present(globalToLocalElementID)) then
+                     self % faces(self % numberOfFaces) % boundaryName  = &
+                                 self % elements(globalToLocalElementID(eIDM)) % boundaryName(faceNumberM)
+                     self % faces(self % numberOfFaces) % elementIDs(2) = globalToLocalElementID(eIDM)
+                  ELSE
+                     self % faces(self % numberOfFaces) % boundaryName  = &
+                                 self % elements(eIDM) % boundaryName(faceNumberM)
+                     self % faces(self % numberOfFaces) % elementIDs(2) = eIDM
+                  END IF
+
+                  self % faces(self % numberOfFaces) % elementSide(2) = faceNumberM
+                  self % faces(self % numberOfFaces) % FaceType       = HMESH_INTERIOR
+                  ! self % faces(self % numberOfFaces) % rotation     = faceRotation(masterNodeIDs = self % faces(faceID) % nodeIDs, &
+                  !                                                                  slaveNodeIDs  = faceNodeIDs                      )
+                  self % faces(self % numberOfFaces) % rotation       = 0
+                  self % faces(self % numberOfFaces) % MortarType       = MORTAR_SMALL4
+                  self % faces(self % numberOfFaces) % Mortarpos      = l
+
+                  call table % AddEntry(MfaceNodeIDs)
+                  self % faces(mID) % Mortar(l) = self % numberOfFaces
+                  !small(l) = self % faces(self % faces(mID) % Mortar(l))
+
+               END DO !l
+!
+!              -------------------------------------------------
+!              Fix small-face rotations (and ordering if needed)
+!              -------------------------------------------------
+!
+!              Small faces owned by another process (Mortar(l) == 0) take their
+!              rotation from the partition data (UpdateFacesWithPartition).
+!
+               if (present(HorsesMortars) .and. any(self % faces(mID) % Mortar /= 0)) then
+                  rotations=0
+                  do l=1,4 
+                     if (self % faces(mID) % Mortar(l) /= 0) small(l)=self%faces(self % faces(mID)% Mortar(l))
+                  end do 
+            
+                  call GetSmallFacesRotation(self % faces(mID), small, self % nodes, rotations, change_pos, &
+                                             isLocal = (self % faces(mID) % Mortar /= 0))
+
+                  do l=1,4
+                     if (self % faces(mID) % Mortar(l) == 0) cycle
+                     if (rotations(l) < 0) error stop "4:1 mortar: no rotation found for a small face"
+                     self%faces(self % faces(mID)% Mortar(l))% rotation = rotations(l)
+                  end do
+
+               end if 
+
+            END IF  
+            
+         END DO !faceNumber
+         
+      END DO !eID 
+
+      call table % Destruct
+
+END SUBROUTINE ConstructFaces
+   
+subroutine GetElementsFaceIDs(self)       
+   implicit none
+   type(HexMesh), intent(inout)  :: self
+!
+!  ---------------
+!  Local variables
+!  ---------------
+!
+   integer  :: fID, eL, eR, e, side
+
+   do fID = 1, size(self % faces)
+      select case (self % faces(fID) % faceType)
+      case (HMESH_INTERIOR)
+         if (self % faces(fID) % faceType==HMESH_INTERIOR .AND. self%faces(fID)%MortarType == MORTAR_NONE) then !conforming
+            eL = self % faces(fID) % elementIDs(1)
+            eR = self % faces(fID) % elementIDs(2)
+
+            self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
+            self % elements(eR) % faceIDs(self % faces(fID) % elementSide(2)) = fID
+            self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
+            self % elements(eR) % faceSide(self % faces(fID) % elementSide(2)) = 2
+         end if 
+         if (self % faces(fID) % faceType==HMESH_INTERIOR .AND. self%faces(fID)%MortarType == MORTAR_BIG) then !Big master
+
+            eL = self % faces(fID) % elementIDs(1)
+            self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
+            self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
+         end if 
+         if (self % faces(fID) % faceType==HMESH_INTERIOR .AND. self%faces(fID)%MortarType == MORTAR_SMALL4) then
+
+            eR = self % faces(fID) % elementIDs(2)
+            self % elements(eR) % faceIDs(self % faces(fID) % elementSide(2)) = fID
+            self % elements(eR) % faceSide(self % faces(fID) % elementSide(2)) = 2
+
+         end if  
+
+      case (HMESH_BOUNDARY)
+         eL = self % faces(fID) % elementIDs(1)
+         self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
+         self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
+
+      case (HMESH_MPI)
+         side = maxloc(self % faces(fID) % elementIDs, 1)
+
+         e = self % faces(fID) % elementIDs(side)
+         self % elements(e) % faceIDs(self % faces(fID) % elementSide(side)) = fID
+         self % elements(e) % faceSide(self % faces(fID) % elementSide(side)) = side
+         self % elements(e) % hasSharedFaces = .true.
+
+      case (HMESH_UNDEFINED)
+         eL = self % faces(fID) % elementIDs(1)
+         self % elements(eL) % faceIDs(self % faces(fID) % elementSide(1)) = fID
+         self % elements(eL) % faceSide(self % faces(fID) % elementSide(1)) = 1
+
+      end select
+   end do
+
+end subroutine getElementsFaceIDs
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -515,38 +810,83 @@ MODULE HexMeshClass
 !!
 !! As an example, faceRotation = 1 <=> rotating master by 90 deg.
 !
-      INTEGER pure FUNCTION faceRotation(masterNodeIDs, slaveNodeIDs)
-         IMPLICIT NONE
-         INTEGER, DIMENSION(4), intent(in) :: masterNodeIDs, slaveNodeIDs !< Node IDs
+   INTEGER pure FUNCTION faceRotation(masterNodeIDs, slaveNodeIDs)
+      IMPLICIT NONE
+      INTEGER, DIMENSION(4), intent(in) :: masterNodeIDs, slaveNodeIDs !< Node IDs
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         integer, dimension(4), parameter :: NEXTNODE = (/2,3,4,1/)
-         INTEGER :: j
+      integer, dimension(4), parameter :: NEXTNODE = (/2,3,4,1/)
+      INTEGER :: j,l
+
 !
 !        Rotate until both first nodes match (each j corresponds to a 90deg rotation)
 !        -----------------------------------
-         DO j = 1, 4
-            IF(masterNodeIDs(1) == slaveNodeIDs(j)) EXIT
-         END DO
+      DO j = 1, 4
+         IF(masterNodeIDs(1) == slaveNodeIDs(j)) EXIT
+      END DO 
 !
 !        Check whether the orientation is same or opposite
 !        -------------------------------------------------
-         if ( masterNodeIDS(2) == slaveNodeIDs(NEXTNODE(j)) ) then
-            faceRotation = j - 1
-         else
-            faceRotation = j + 3
-         end if
+      if ( masterNodeIDS(2) == slaveNodeIDs(NEXTNODE(j)) ) then
+         faceRotation = j - 1
+      else
+         faceRotation = j + 3
+      end if
 
-      END FUNCTION faceRotation
+   END FUNCTION faceRotation
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE ConstructPeriodicFaces(self, useRelaxTol)
-      USE Physics
-      IMPLICIT NONE
+   INTEGER FUNCTION faceRotationNodes(masterNodeIDs, slaveNodeIDs)
+   IMPLICIT NONE
+   REAL(kind=RP), DIMENSION(4,3), intent(in) :: masterNodeIDs, slaveNodeIDs !< Node IDs
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+   integer, dimension(4), parameter :: NEXTNODE = (/2,3,4,1/)
+   INTEGER :: j,l
+   integer :: coord 
+   logical :: success 
+   real(kind=RP) :: tol 
+!
+!        Rotate until both first nodes match (each j corresponds to a 90deg rotation)
+!        -----------------------------------
+
+   coord=0
+   success=.FALSE.
+   tol=0.00000001_RP
+   DO j = 1, 4
+      coord=0
+      call CompareTwoNodesALL(masterNodeIDs(1,:), slaveNodeIDs(j,:), success, coord, tol)
+
+      IF (success ) then 
+         EXIT
+      END IF  
+   END DO 
+!
+!        Check whether the orientation is same or opposite
+!        -------------------------------------------------
+
+   coord=0
+   success=.FALSE.
+   call CompareTwoNodesALL(masterNodeIDs(2,:), slaveNodeIDs(NEXTNODE(j),:), success, coord, tol)
+   IF (success ) THEN 
+      faceRotationNodes = j - 1
+   else
+      faceRotationNodes = j + 3
+   end if
+END FUNCTION faceRotationNodes   
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE ConstructPeriodicFaces(self, useRelaxTol)
+   USE Physics
+   IMPLICIT NONE
 !
 !-------------------------------------------------------------------
 ! This subroutine looks for periodic boundary conditions. If they
@@ -560,8 +900,8 @@ MODULE HexMeshClass
 ! External variables
 !--------------------
 !
-      TYPE(HexMesh)              :: self
-      LOGICAL, intent(in)        :: useRelaxTol
+   TYPE(HexMesh)              :: self
+   LOGICAL, intent(in)        :: useRelaxTol
 
 !
 !--------------------
@@ -569,17 +909,17 @@ MODULE HexMeshClass
 !--------------------
 !
 !
-      REAL(KIND=RP)              :: x1(NDIM), x2(NDIM), edge_length(4), min_edge_length
-      LOGICAL                    :: master_matched(4), slave_matched(4), success, found
-      INTEGER                    :: coord, slaveNodeIDs(4), localCoord
+   REAL(KIND=RP)              :: x1(NDIM), x2(NDIM), edge_length(4), min_edge_length
+   LOGICAL                    :: master_matched(4), slave_matched(4), success, found
+   INTEGER                    :: coord, slaveNodeIDs(4), localCoord
 
-      INTEGER                    :: i,j,k,l
-      integer                    :: zIDplus, zIDMinus, iFace, jFace
-      character(len=LINE_LENGTH) :: associatedBname
-      real(kind=RP)              :: printAngle       ! Magnitude of the rotary angle, for the summary
-      integer                    :: ierr
-!
-      printAngle = 0.0_RP
+   INTEGER                    :: i,j,k,l
+   integer                    :: zIDplus, zIDMinus, iFace, jFace
+   character(len=LINE_LENGTH) :: associatedBname
+   real(kind=RP)              :: printAngle       ! Magnitude of the rotary angle, for the summary
+   integer                    :: ierr
+  !
+   printAngle = 0.0_RP
 !
 !     --------------------------------------------
 !     Loop to find faces with the label "periodic"
@@ -590,15 +930,15 @@ MODULE HexMeshClass
 !     -----------------------------
 !
 
-      do zIDPlus = 1, size(self % zones)
+   do zIDPlus = 1, size(self % zones)
 !
 !        Cycle if the zone is not periodic
 !        ---------------------------------
-         if ( trim(BCs(zIDPlus) % bc % bcType) .ne. "periodic") cycle
+      if ( trim(BCs(zIDPlus) % bc % bcType) .ne. "periodic") cycle
 !
 !        Cycle if the zone has already marked to be deleted
 !        --------------------------------------------------
-         if ( self % zones(zIDPlus) % toBeDeleted ) cycle
+      if ( self % zones(zIDPlus) % toBeDeleted ) cycle
 !
 !        Reset the coordinate (changes when changing zones)
 !        --------------------------------------------------
@@ -607,21 +947,21 @@ MODULE HexMeshClass
 !
 !        Get the marker of the associated zone
 !        -------------------------------------
-         found = .false.
-         do zIDMinus = 1, size(self % zones)
-            call BCs(zIDPlus) % bc % GetPeriodicPair(associatedBname)
-            if ( trim(associatedBname) .eq. trim(self % zones(zIDMinus) % Name) ) then
-               found = .true.
-               self % zones(zIDMinus) % toBeDeleted = .true.
-               exit
-            end if
-         end do
-
-         if ( .not. found ) then
-            print*, 'coupled boundary "',trim(associatedBname),' for boundary "',trim(self % zones(zIDPlus) % Name),'" not found.'
-            errorMessage(STD_OUT)
-            error stop
+      found = .false.
+      do zIDMinus = 1, size(self % zones)
+         call BCs(zIDPlus) % bc % GetPeriodicPair(associatedBname)
+         if ( trim(associatedBname) .eq. trim(self % zones(zIDMinus) % Name) ) then
+            found = .true.
+            self % zones(zIDMinus) % toBeDeleted = .true.
+            exit
          end if
+      end do
+
+      if ( .not. found ) then
+         print*, 'coupled boundary "',trim(associatedBname),' for boundary "',trim(self % zones(zIDPlus) % Name),'" not found.'
+         errorMessage(STD_OUT)
+         error stop
+      end if
 !
 !        Loop faces in the periodic+ zone
 !        --------------------------------
@@ -629,11 +969,11 @@ ploop:   do iFace = 1, self % zones(zIDPlus) % no_of_faces
 !
 !           Get the face ID
 !           ---------------
-            i = self % zones(zIDPlus) % faces(iFace)
+         i = self % zones(zIDPlus) % faces(iFace)
 !
 !           Consider only HMESH_UNDEFINED faces
 !           -----------------------------------
-            if ( (self % faces(i) % faceType .ne. HMESH_UNDEFINED)) cycle ploop
+         if ( (self % faces(i) % faceType .ne. HMESH_UNDEFINED)) cycle ploop
 !
 !           Loop faces in the periodic- zone
 !           --------------------------------
@@ -641,11 +981,11 @@ mloop:      do jFace = 1, self % zones(zIDMinus) % no_of_faces
 !
 !              Get the face ID
 !              ---------------
-               j = self % zones(zIDMinus) % faces(jFace)
+            j = self % zones(zIDMinus) % faces(jFace)
 !
 !              Consider only HMESH_UNDEFINED faces
 !              -----------------------------------
-               if ( (self % faces(j) % faceType .ne. HMESH_UNDEFINED)) cycle mloop
+            if ( (self % faces(j) % faceType .ne. HMESH_UNDEFINED)) cycle mloop
 !
 !              ----------------------------------------------------------------------------------------
 !              The index i is a periodic+ face
@@ -654,55 +994,29 @@ mloop:      do jFace = 1, self % zones(zIDMinus) % no_of_faces
 !              in all the corners are shared. The non-shared coordinate has to be always the same one.
 !              ---------------------------------------------------------------------------------------
 !
-               master_matched(:)   = .FALSE.     ! True if the master corner finds a partner
-               slave_matched(:)    = .FALSE.     ! True if the slave corner finds a partner
+            master_matched(:)   = .FALSE.     ! True if the master corner finds a partner
+            slave_matched(:)    = .FALSE.     ! True if the slave corner finds a partner
 
-               ! compute minimum edge length to make matching tolerance relative to element size. Assumes that the periodic
-               ! coordinate of all the nodes not vary significativelly compared to the other two coordinates.
-               if (useRelaxTol) then
-                   edge_length(1)=NORM2(self % nodes(self % faces(i) % nodeIDs(1)) % x - self % nodes(self % faces(i) % nodeIDs(2)) % x)
-                   edge_length(2)=NORM2(self % nodes(self % faces(i) % nodeIDs(2)) % x - self % nodes(self % faces(i) % nodeIDs(3)) % x)
-                   edge_length(3)=NORM2(self % nodes(self % faces(i) % nodeIDs(3)) % x - self % nodes(self % faces(i) % nodeIDs(4)) % x)
-                   edge_length(4)=NORM2(self % nodes(self % faces(i) % nodeIDs(4)) % x - self % nodes(self % faces(i) % nodeIDs(1)) % x)
-                   min_edge_length=minval(edge_length)
-               end if
+            ! compute minimum edge length to make matching tolerance relative to element size. Assumes that the periodic
+            ! coordinate of all the nodes not vary significativelly compared to the other two coordinates.
+            if (useRelaxTol) then
+                  edge_length(1)=NORM2(self % nodes(self % faces(i) % nodeIDs(1)) % x - self % nodes(self % faces(i) % nodeIDs(2)) % x)
+                  edge_length(2)=NORM2(self % nodes(self % faces(i) % nodeIDs(2)) % x - self % nodes(self % faces(i) % nodeIDs(3)) % x)
+                  edge_length(3)=NORM2(self % nodes(self % faces(i) % nodeIDs(3)) % x - self % nodes(self % faces(i) % nodeIDs(4)) % x)
+                  edge_length(4)=NORM2(self % nodes(self % faces(i) % nodeIDs(4)) % x - self % nodes(self % faces(i) % nodeIDs(1)) % x)
+                  min_edge_length=minval(edge_length)
+            end if
 
-               if ( coord .eq. 0 ) then
+            if ( coord .eq. 0 ) then
 !
 !                 Check all coordinates
 !                 ---------------------
-                  do localCoord = 1, 3
-                     master_matched = .false.
-                     slave_matched = .false.
+               do localCoord = 1, 3
+                  master_matched = .false.
+                  slave_matched = .false.
 mastercoord:         DO k = 1, 4
-                        x1 = self%nodes(self%faces(i)%nodeIDs(k))%x
-slavecoord:             DO l = 1, 4
-                           IF (.NOT.slave_matched(l)) THEN
-                              x2 = self%nodes(self%faces(j)%nodeIDs(l))%x
-                              IF (useRelaxTol) THEN
-                                  CALL CompareTwoNodesRelax(x1, x2, master_matched(k), localCoord, min_edge_length)
-                              ELSE
-                                  CALL CompareTwoNodes(x1, x2, master_matched(k), localCoord)
-                              END IF
-                              IF (master_matched(k)) THEN
-                                 slave_matched(l) = .TRUE.
-                                 EXIT  slavecoord
-                              ENDIF
-                           ENDIF
-                        ENDDO    slavecoord
-                        IF (.NOT.master_matched(k)) EXIT mastercoord
-                     ENDDO mastercoord
-
-                     if ( all(master_matched) ) exit
-                  end do
-
-               else
-!
-!                 Check only the shared coordinates
-!                 ---------------------------------
-                  DO k = 1, 4
                      x1 = self%nodes(self%faces(i)%nodeIDs(k))%x
-                     DO l = 1, 4
+slavecoord:             DO l = 1, 4
                         IF (.NOT.slave_matched(l)) THEN
                            x2 = self%nodes(self%faces(j)%nodeIDs(l))%x
                            IF (rotationParams % periodicEnabled) THEN
@@ -713,84 +1027,118 @@ slavecoord:             DO l = 1, 4
                                END IF
                            ELSE
                                IF (useRelaxTol) THEN
-                                  CALL CompareTwoNodesRelax(x1, x2, master_matched(k), coord, min_edge_length)
+                                  CALL CompareTwoNodesRelax(x1, x2, master_matched(k), localCoord, min_edge_length)
                                ELSE
-                                  CALL CompareTwoNodes(x1, x2, master_matched(k), coord)
+                                  CALL CompareTwoNodes(x1, x2, master_matched(k), localCoord)
                                END IF
                            END IF
                            IF (master_matched(k)) THEN
                               slave_matched(l) = .TRUE.
-                              EXIT
+                              EXIT  slavecoord
                            ENDIF
                         ENDIF
-                     ENDDO
-                     IF (.NOT.master_matched(k)) EXIT
+                     ENDDO    slavecoord
+                     IF (.NOT.master_matched(k)) EXIT mastercoord
+                  ENDDO mastercoord
+
+                  if ( all(master_matched) ) exit
+               end do
+
+            else
+!
+!                 Check only the shared coordinates
+!                 ---------------------------------
+               DO k = 1, 4
+                  x1 = self%nodes(self%faces(i)%nodeIDs(k))%x
+                  DO l = 1, 4
+                     IF (.NOT.slave_matched(l)) THEN
+                        x2 = self%nodes(self%faces(j)%nodeIDs(l))%x
+                        IF (rotationParams % periodicEnabled) THEN
+                           IF (useRelaxTol) THEN
+                              CALL CompareTwoNodesRevolRelax(x1, x2, master_matched(k), coord, rotationParams % center, min_edge_length)
+                           ELSE
+                              CALL CompareTwoNodesRevol(x1, x2, master_matched(k), coord, rotationParams % center)
+                           END IF
+                        ELSE
+                           IF (useRelaxTol) THEN
+                              CALL CompareTwoNodesRelax(x1, x2, master_matched(k), coord, min_edge_length)
+                           ELSE
+                              CALL CompareTwoNodes(x1, x2, master_matched(k), coord)
+                           END IF
+                        END IF
+                        IF (master_matched(k)) THEN
+                           slave_matched(l) = .TRUE.
+                           EXIT
+                        ENDIF
+                     ENDIF
                   ENDDO
+                  IF (.NOT.master_matched(k)) EXIT
+               ENDDO
 
+            end if
+
+            IF ( all(master_matched) ) THEN
+               if ( coord .eq. 0 ) coord = localCoord
+               self % faces(i) % boundaryName   = emptyBCName
+               self % faces(i) % elementIDs(2)  = self % faces(j) % elementIDs(1)
+               self % faces(i) % elementSide(2) = self % faces(j) % elementSide(1)
+               self % faces(i) % FaceType       = HMESH_INTERIOR
+               if (rotationParams % periodicEnabled) then
+!                 Angle that rotates face i (kept, side 1) onto face j (side 2), from the face centroids:
+!                 each pair keeps its own sign, and a centroid is never on the rotation axis
+                  x1 = 0.0_RP
+                  x2 = 0.0_RP
+                  do k = 1, 4
+                     x1 = x1 + 0.25_RP * self % nodes(self % faces(i) % nodeIDs(k)) % x
+                     x2 = x2 + 0.25_RP * self % nodes(self % faces(j) % nodeIDs(k)) % x
+                  end do
+                  self % faces(i) % rotaryAngle = SectorAngle(x1, x2)
+                  printAngle = abs(self % faces(i) % rotaryAngle)
                end if
-
-               IF ( all(master_matched) ) THEN
-                  if ( coord .eq. 0 ) coord = localCoord
-                  self % faces(i) % boundaryName   = emptyBCName
-                  self % faces(i) % elementIDs(2)  = self % faces(j) % elementIDs(1)
-                  self % faces(i) % elementSide(2) = self % faces(j) % elementSide(1)
-                  self % faces(i) % FaceType       = HMESH_INTERIOR
-                  if (rotationParams % periodicEnabled) then
-!                    Angle that rotates face i (kept, side 1) onto face j (side 2), from the face centroids:
-!                    each pair keeps its own sign, and a centroid is never on the rotation axis
-                     x1 = 0.0_RP
-                     x2 = 0.0_RP
-                     do k = 1, 4
-                        x1 = x1 + 0.25_RP * self % nodes(self % faces(i) % nodeIDs(k)) % x
-                        x2 = x2 + 0.25_RP * self % nodes(self % faces(j) % nodeIDs(k)) % x
-                     end do
-                     self % faces(i) % rotaryAngle = SectorAngle(x1, x2)
-                     printAngle = abs(self % faces(i) % rotaryAngle)
-                  end if
-                  self % elements(self % faces(i) % elementIDs(1)) % boundaryName(self % faces(i) % elementSide(1)) = emptyBCName
-                  self % elements(self % faces(i) % elementIDs(2)) % boundaryName(self % faces(i) % elementSide(2)) = emptyBCName
+               self % elements(self % faces(i) % elementIDs(1)) % boundaryName(self % faces(i) % elementSide(1)) = emptyBCName
+               self % elements(self % faces(i) % elementIDs(2)) % boundaryName(self % faces(i) % elementSide(2)) = emptyBCName
 !
 !                 To obtain the face rotation, we traduce the right element node IDs to the left
 !                 ------------------------------------------------------------------------------
-                  do k = 1, 4
-                     x1 = self % nodes ( self % faces(i) % nodeIDs(k)) % x
-                     do l = 1, 4
-                        x2 = self % nodes ( self % faces(j) % nodeIDs(l) ) % x
-                        IF (rotationParams % periodicEnabled) THEN
-                            IF (useRelaxTol) THEN
-                               CALL CompareTwoNodesRevolRelax(x1, x2, success, coord, rotationParams % center, min_edge_length)
-                            ELSE
-                               CALL CompareTwoNodesRevol(x1, x2, success, coord, rotationParams % center)
-                            END IF
+               do k = 1, 4
+                  x1 = self % nodes ( self % faces(i) % nodeIDs(k)) % x
+                  do l = 1, 4
+                     x2 = self % nodes ( self % faces(j) % nodeIDs(l) ) % x
+                     IF (rotationParams % periodicEnabled) THEN
+                        IF (useRelaxTol) THEN
+                           CALL CompareTwoNodesRevolRelax(x1, x2, success, coord, rotationParams % center, min_edge_length)
                         ELSE
-                            IF (useRelaxTol) THEN
-                               CALL CompareTwoNodesRelax(x1, x2, success, coord, min_edge_length)
-                            ELSE
-                               CALL CompareTwoNodes(x1, x2, success, coord)
-                            END IF
+                           CALL CompareTwoNodesRevol(x1, x2, success, coord, rotationParams % center)
                         END IF
-                        if ( success ) then
-                           slaveNodeIDs(l) = self % faces(i) % nodeIDs(k)
-                        end if
-                     end do
+                     ELSE
+                        IF (useRelaxTol) THEN
+                           CALL CompareTwoNodesRelax(x1, x2, success, coord, min_edge_length)
+                        ELSE
+                           CALL CompareTwoNodes(x1, x2, success, coord)
+                        END IF
+                     END IF
+                     if ( success ) then
+                        slaveNodeIDs(l) = self % faces(i) % nodeIDs(k)
+                     end if
                   end do
-                  self % faces(i) % rotation = faceRotation(self % faces(i) % nodeIDs, &
-                                                            slaveNodeIDs)
-                  cycle ploop
+               end do
+               self % faces(i) % rotation = faceRotation(self % faces(i) % nodeIDs, &
+                                                         slaveNodeIDs)
+               cycle ploop
 
-               ENDIF
-            end do   mloop ! periodic- faces
+            ENDIF
+         end do   mloop ! periodic- faces
 !
 !           If the code arrives here, the periodic+ face was not able to find a partner
 !           ---------------------------------------------------------------------------
-            print*, "When constructing periodic boundary conditions,"
-            write(STD_OUT,'(A,I0,A,I0,A,I0)') "Face ",i," in zone ",zIDPlus, &
-                  " was not able to find a partner. Element: ", self % faces(i) % elementIDs(1)
-            errorMessage(STD_OUT)
-            error stop
+         print*, "When constructing periodic boundary conditions,"
+         write(STD_OUT,'(A,I0,A,I0,A,I0)') "Face ",i," in zone ",zIDPlus, &
+               " was not able to find a partner. Element: ", self % faces(i) % elementIDs(1)
+         errorMessage(STD_OUT)
+         error stop
 
-            end do   ploop    ! periodic+ faces
-         end do               ! periodic+ zones
+         end do   ploop    ! periodic+ faces
+      end do               ! periodic+ zones
 
          if ( MPI_Process % isRoot .and. useRelaxTol) print *, "Success: when matching all periodic boundary conditions with relaxed comparison"
          if ( MPI_Process % isRoot .and. rotationParams % periodicEnabled) then
@@ -804,11 +1152,80 @@ slavecoord:             DO l = 1, 4
             end if
          end if
 
-      END SUBROUTINE ConstructPeriodicFaces
+   END SUBROUTINE ConstructPeriodicFaces
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE CompareTwoNodes(x1, x2, success, coord)
+   SUBROUTINE CompareTwoNodes(x1, x2, success, coord, tol)
+   IMPLICIT NONE
+!
+!-------------------------------------------------------------------
+! Comparison of two nodes. If two of the three coordinates are the
+! same, there is success. If there is success, the coordinate which
+! is not the same is saved. If the initial value of coord is not 0,
+! only that coordinate is checked.
+!-------------------------------------------------------------------
+!
+!
+!     --------------------
+!     External variables
+!     --------------------
+!
+   REAL(KIND=RP) :: x1(3)
+   REAL(KIND=RP) :: x2(3)
+   LOGICAL       :: success
+   INTEGER       :: coord
+   REAL(KIND=RP), OPTIONAL :: tol
+!
+!     --------------------
+!     Local variables
+!     --------------------
+!
+   INTEGER :: i
+   INTEGER :: counter
+
+   counter = 0
+
+   IF (coord == 0) THEN
+
+      DO i = 1,3
+         IF ( AlmostEqual( x1(i), x2(i), tol ) ) THEN
+            counter = counter + 1
+         ELSE
+            coord = i
+         ENDIF
+      ENDDO
+
+      IF (counter.ge.2) THEN
+         success = .TRUE.
+      ELSE
+         success = .FALSE.
+      ENDIF
+
+   ELSE
+
+      DO i = 1,3
+         IF (i /= coord) THEN
+            IF ( AlmostEqual( x1(i), x2(i) ) ) THEN
+               counter = counter + 1
+            ENDIF
+         ENDIF
+      ENDDO
+
+      IF (counter.ge.2) THEN
+         success = .TRUE.
+      ELSE
+         success = .FALSE.
+      ENDIF
+
+   ENDIF
+
+
+   END SUBROUTINE CompareTwoNodes
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   SUBROUTINE CompareTwoNodesALL(x1, x2, success, coord, tol)
       IMPLICIT NONE
 !
 !-------------------------------------------------------------------
@@ -827,6 +1244,7 @@ slavecoord:             DO l = 1, 4
       REAL(KIND=RP) :: x2(3)
       LOGICAL       :: success
       INTEGER       :: coord
+      REAL(KIND=RP), OPTIONAL :: tol
 !
 !     --------------------
 !     Local variables
@@ -840,14 +1258,14 @@ slavecoord:             DO l = 1, 4
       IF (coord == 0) THEN
 
          DO i = 1,3
-            IF ( AlmostEqual( x1(i), x2(i) ) ) THEN
+            IF ( AlmostEqual( x1(i), x2(i), tol ) ) THEN
                counter = counter + 1
             ELSE
                coord = i
             ENDIF
          ENDDO
 
-         IF (counter.ge.2) THEN
+         IF (counter==3) THEN
             success = .TRUE.
          ELSE
             success = .FALSE.
@@ -872,12 +1290,11 @@ slavecoord:             DO l = 1, 4
       ENDIF
 
 
-      END SUBROUTINE CompareTwoNodes
-!
-!////////////////////////////////////////////////////////////////////////
-!
-      SUBROUTINE CompareTwoNodesRelax(x1, x2, success, coord, min_edge_length)
-      IMPLICIT NONE
+      END SUBROUTINE CompareTwoNodesALL
+
+
+   SUBROUTINE CompareTwoNodesRelax(x1, x2, success, coord, min_edge_length)
+   IMPLICIT NONE
 !
 !-------------------------------------------------------------------
 ! Similar to CompareTwoNodes, but the comparison of the two nodes
@@ -887,62 +1304,62 @@ slavecoord:             DO l = 1, 4
 !     External variables
 !     --------------------
 !
-      REAL(KIND=RP) :: x1(3)
-      REAL(KIND=RP) :: x2(3)
-      REAL(KIND=RP) :: min_edge_length
-      LOGICAL       :: success
-      INTEGER       :: coord
+   REAL(KIND=RP) :: x1(3)
+   REAL(KIND=RP) :: x2(3)
+   REAL(KIND=RP) :: min_edge_length
+   LOGICAL       :: success
+   INTEGER       :: coord
 !
 !     --------------------
 !     Local variables
 !     --------------------
 !
-      INTEGER :: i
-      INTEGER :: counter
+   INTEGER :: i
+   INTEGER :: counter
 
-      counter = 0
+   counter = 0
 
-      IF (coord == 0) THEN
+   IF (coord == 0) THEN
 
-         DO i = 1,3
-            IF ( AlmostEqualRelax( x1(i), x2(i) , min_edge_length ) ) THEN
-               counter = counter + 1
-            ELSE
-               coord = i
-            ENDIF
-         ENDDO
-
-         IF (counter.ge.2) THEN
-            success = .TRUE.
+      DO i = 1,3
+         IF ( AlmostEqualRelax( x1(i), x2(i) , min_edge_length ) ) THEN
+            counter = counter + 1
          ELSE
-            success = .FALSE.
+            coord = i
          ENDIF
+      ENDDO
 
+      IF (counter.ge.2) THEN
+         success = .TRUE.
       ELSE
-
-         DO i = 1,3
-            IF (i /= coord) THEN
-               IF ( AlmostEqualRelax( x1(i), x2(i) , min_edge_length ) ) THEN
-                  counter = counter + 1
-               ENDIF
-            ENDIF
-         ENDDO
-
-         IF (counter.ge.2) THEN
-            success = .TRUE.
-         ELSE
-            success = .FALSE.
-         ENDIF
-
+         success = .FALSE.
       ENDIF
 
-      END SUBROUTINE CompareTwoNodesRelax
+   ELSE
+
+      DO i = 1,3
+         IF (i /= coord) THEN
+            IF ( AlmostEqualRelax( x1(i), x2(i) , min_edge_length ) ) THEN
+               counter = counter + 1
+            ENDIF
+         ENDIF
+      ENDDO
+
+      IF (counter.ge.2) THEN
+         success = .TRUE.
+      ELSE
+         success = .FALSE.
+      ENDIF
+
+   ENDIF
+
+   END SUBROUTINE CompareTwoNodesRelax
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      SUBROUTINE DeletePeriodicminusfaces(self)
-      use MPI_Face_Class
-      IMPLICIT NONE
+   SUBROUTINE DeletePeriodicminusfaces(self)
+   use MPI_Face_Class
+   IMPLICIT NONE
 !
 !-------------------------------------------------------------------
 ! This subroutine looks for periodic boundary conditions. If they
@@ -956,63 +1373,72 @@ slavecoord:             DO l = 1, 4
 !     External variables
 !     --------------------
 !
-      TYPE(HexMesh) :: self
+   TYPE(HexMesh) :: self
 !
 !     --------------------
 !     Local variables
 !     --------------------
 !
-      TYPE(Face),ALLOCATABLE  :: dummy_faces(:)
-      INTEGER                 :: i, domain
-      INTEGER                 :: iFace, numberOfFaces
-      character(len=LINE_LENGTH)    :: bName
-      integer                 :: newFaceID(self % numberOfFaces)
+   TYPE(Face),ALLOCATABLE  :: dummy_faces(:)
+   INTEGER                 :: i, domain
+   INTEGER                 :: iFace, numberOfFaces
+   character(len=LINE_LENGTH)    :: bName
+   integer                 :: newFaceID(self % numberOfFaces)
 !
 !     This first loop marks which faces will not be deleted
 !     -----------------------------------------------------
-      newFaceID = -1
-      iFace = 0
-      ALLOCATE( dummy_faces(self % numberOfFaces) )
-      DO i = 1, self%numberOfFaces
-         if ( self % faces(i) % faceType .ne. HMESH_UNDEFINED ) then
-            iFace = iFace + 1
-            dummy_faces(iFace) = self%faces(i)
-            dummy_faces(iFace) % ID = iFace
-            newFaceID(i) = iFace
-         elseif (.not. self % zones(self % faces(i) % zone) % toBeDeleted) then
-            iFace = iFace + 1
-            dummy_faces(iFace) = self%faces(i)
-            dummy_faces(iFace) % ID = iFace
-            newFaceID(i) = iFace
-         ENDIF
-      ENDDO
+   newFaceID = -1
+   iFace = 0
+   ALLOCATE( dummy_faces(self % numberOfFaces) )
+   DO i = 1, self%numberOfFaces
+      if ( self % faces(i) % faceType .ne. HMESH_UNDEFINED ) then
+         iFace = iFace + 1
+         dummy_faces(iFace) = self%faces(i)
+         dummy_faces(iFace) % ID = iFace
+         newFaceID(i) = iFace
+      elseif (.not. self % zones(self % faces(i) % zone) % toBeDeleted) then
+         iFace = iFace + 1
+         dummy_faces(iFace) = self%faces(i)
+         dummy_faces(iFace) % ID = iFace
+         newFaceID(i) = iFace
+      ENDIF
+   ENDDO
 
-      numberOfFaces = iFace
+   numberOfFaces = iFace
 
-      DEALLOCATE(self%faces)
-      ALLOCATE(self%faces(numberOfFaces))
+   DEALLOCATE(self%faces)
+   ALLOCATE(self%faces(numberOfFaces))
 
-      self%numberOfFaces = numberOfFaces
+   self%numberOfFaces = numberOfFaces
 
-      DO i = 1, self%numberOfFaces
-         self%faces(i) = dummy_faces(i)
-      ENDDO
+   DO i = 1, self%numberOfFaces
+      self%faces(i) = dummy_faces(i)
+   ENDDO
 !
 !     Update MPI face IDs
 !     -------------------
-      if ( (MPI_Process % doMPIAction) .and. self % MPIfaces % Constructed ) then
-         do domain = 1, MPI_Process % nProcs
-            do iFace = 1, self % MPIfaces % faces(domain) % no_of_faces
-               self % MPIfaces % faces(domain) % faceIDs(iFace) = newFaceID(self % MPIfaces % faces(domain) % faceIDs(iFace))
-            end do
+   if ( (MPI_Process % doMPIAction) .and. self % MPIfaces % Constructed ) then
+      do domain = 1, MPI_Process % nProcs
+         do iFace = 1, self % MPIfaces % faces(domain) % no_of_faces
+            self % MPIfaces % faces(domain) % faceIDs(iFace) = newFaceID(self % MPIfaces % faces(domain) % faceIDs(iFace))
          end do
-      end if
+      end do
+   end if
+
+   do i = 1, self % numberOfFaces
+      if (.not. allocated(self % faces(i) % Mortar)) cycle
+      do iFace = 1, size(self % faces(i) % Mortar)
+         if (self % faces(i) % Mortar(iFace) > 0) then
+            self % faces(i) % Mortar(iFace) = newFaceID(self % faces(i) % Mortar(iFace))
+         end if
+      end do
+   end do
 !
 !     Reassign zones
 !     -----------------
-      CALL ReassignZones(self % faces, self % zones)
+   CALL ReassignZones(self % faces, self % zones)
 
-      END SUBROUTINE DeletePeriodicminusfaces
+   END SUBROUTINE DeletePeriodicminusfaces
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -1099,97 +1525,129 @@ slavecoord:             DO l = 1, 4
             HOElements = .false.
          end if
 
-         if (HOElements) then
+      if (HOElements) then
 !$omp do schedule(runtime) private(eID, fIDs)
-            do i = 1, size(self % HO_Elements)
-               eID = self % HO_Elements(i)
-               compute_element = .true.
-               if (present(element_mask)) compute_element = element_mask(eID)
+         do i = 1, size(self % HO_Elements)
+            eID = self % HO_Elements(i)
+            compute_element = .true.
+            if (present(element_mask)) compute_element = element_mask(eID)
 
-               if (compute_element) then
-                  fIDs = self % elements(eID) % faceIDs
-                  call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
-                                                                     self % faces(fIDs(1)),&
-                                                                     self % faces(fIDs(2)),&
-                                                                     self % faces(fIDs(3)),&
-                                                                     self % faces(fIDs(4)),&
-                                                                     self % faces(fIDs(5)),&
-                                                                     self % faces(fIDs(6)) )
-               endif
-            end do
+            if (compute_element) then
+               fIDs = self % elements(eID) % faceIDs
+                  if (.not.self%nonconforming) then
+                     call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                        self % faces(fIDs(1)),&
+                                                                        self % faces(fIDs(2)),&
+                                                                        self % faces(fIDs(3)),&
+                                                                        self % faces(fIDs(4)),&
+                                                                        self % faces(fIDs(5)),&
+                                                                        self % faces(fIDs(6)) )
+                  else 
+                     call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                        fFR=self % faces(fIDs(1)),&
+                                                                        fBK=self % faces(fIDs(2)),&
+                                                                        fBOT=self % faces(fIDs(3)),&
+                                                                        fR=self % faces(fIDs(4)),&
+                                                                        fT=self % faces(fIDs(5)),&
+                                                                        fL=self % faces(fIDs(6)),&
+                                                                        faces=self % faces )   
+                  end if 
+            endif
+         end do
 !$omp end do
          else
-		    ! The following differentiation is needed due to problem on AnisFAS NS
-			if (present(Level)) then
-				locLevel = Level
-				Depth = 1
-				if (present(Depth_)) Depth = Depth_
+            ! The following differentiation is needed due to problem on AnisFAS NS
+            if (present(Level)) then
+                locLevel = Level
+                Depth = 1
+                if (present(Depth_)) Depth = Depth_
 !$omp do schedule(runtime) private(fIDs, eID)
-				do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
-				   eID = self % MLRK % depth(Depth) % eID(lID)
+                do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
+                   eID = self % MLRK % depth(Depth) % eID(lID)
 
-				   compute_element = .true.
-				   if (present(element_mask)) compute_element = element_mask(eID)
+                   compute_element = .true.
+                   if (present(element_mask)) compute_element = element_mask(eID)
 
-				   if (compute_element) then
-					  fIDs = self % elements(eID) % faceIDs
-					  call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
-																		 self % faces(fIDs(1)),&
-																		 self % faces(fIDs(2)),&
-																		 self % faces(fIDs(3)),&
-																		 self % faces(fIDs(4)),&
-																		 self % faces(fIDs(5)),&
-																		 self % faces(fIDs(6)) )
-				   endif
-				end do
+                   if (compute_element) then
+                      fIDs = self % elements(eID) % faceIDs
+                         if (.not.self%nonconforming) then
+                            call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                               self % faces(fIDs(1)),&
+                                                                               self % faces(fIDs(2)),&
+                                                                               self % faces(fIDs(3)),&
+                                                                               self % faces(fIDs(4)),&
+                                                                               self % faces(fIDs(5)),&
+                                                                               self % faces(fIDs(6)) )
+                         else
+                            call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                               fFR=self % faces(fIDs(1)),&
+                                                                               fBK=self % faces(fIDs(2)),&
+                                                                               fBOT=self % faces(fIDs(3)),&
+                                                                               fR=self % faces(fIDs(4)),&
+                                                                               fT=self % faces(fIDs(5)),&
+                                                                               fL=self % faces(fIDs(6)),&
+                                                                               faces=self % faces )
+                         end if
+                   endif
+                end do
 !$omp end do
-			else
+      else
 !$omp do schedule(runtime) private(fIDs)
-				do eID = 1, size(self % elements)
-											  
+         do eID = 1, size(self % elements)
+                                 
 
-				   compute_element = .true.
-				   if (present(element_mask)) compute_element = element_mask(eID)
+            compute_element = .true.
+            if (present(element_mask)) compute_element = element_mask(eID)
 
-				   if (compute_element) then
-					  fIDs = self % elements(eID) % faceIDs
-					  call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
-																		 self % faces(fIDs(1)),&
-																		 self % faces(fIDs(2)),&
-																		 self % faces(fIDs(3)),&
-																		 self % faces(fIDs(4)),&
-																		 self % faces(fIDs(5)),&
-																		 self % faces(fIDs(6)) )
-				   endif
-				end do
+            if (compute_element) then
+               fIDs = self % elements(eID) % faceIDs
+                  if (.not.self%nonconforming) then
+                     call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                        self % faces(fIDs(1)),&
+                                                                        self % faces(fIDs(2)),&
+                                                                        self % faces(fIDs(3)),&
+                                                                        self % faces(fIDs(4)),&
+                                                                        self % faces(fIDs(5)),&
+                                                                        self % faces(fIDs(6)) )
+                  else 
+                     call self % elements(eID) % ProlongSolutionToFaces(nEqn, &
+                                                                        fFR=self % faces(fIDs(1)),&
+                                                                        fBK=self % faces(fIDs(2)),&
+                                                                        fBOT=self % faces(fIDs(3)),&
+                                                                        fR=self % faces(fIDs(4)),&
+                                                                        fT=self % faces(fIDs(5)),&
+                                                                        fL=self % faces(fIDs(6)),&
+                                                                        faces=self % faces )
+                  end if
+            endif
+         end do
 !$omp end do
-			end if 
-         end if
+      end if ! present(Level)
+      end if ! HOElements
 
-      end subroutine HexMesh_ProlongSolutionToFaces
+   end subroutine HexMesh_ProlongSolutionToFaces
 !
 !////////////////////////////////////////////////////////////////////////
 !
-      subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level, Depth_)
+subroutine HexMesh_ProlongGradientsToFaces(self, nGradEqn, Level, Depth_)
          implicit none
          class(HexMesh),   intent(inout)  :: self
          integer,          intent(in)     :: nGradEqn
-		 integer, optional, intent(in)    :: Level
+         integer, optional, intent(in)    :: Level
          integer, optional, intent(in)    :: Depth_   ! MLRK halo depth of the elements (default 1)
 !
 !        ---------------
 !        Local variables
 !        ---------------
 !
-         integer  :: fIDs(6)
-         integer  :: eID, lID, Depth
-		 integer  :: locLevel
-		 
-		 if (present(Level)) then
-            locLevel = Level
-            Depth = 1
-            if (present(Depth_)) Depth = Depth_
-			
+      integer  :: fIDs(6)
+      integer  :: eID, lID, Depth
+      integer  :: locLevel
+
+     if (present(Level)) then
+        locLevel = Level
+        Depth = 1
+        if (present(Depth_)) Depth = Depth_
 !$omp do schedule(runtime) private(fIDs, eID)
 			 do lID = 1, self % MLRK % depth(Depth) % n(locLevel,ML_E)
 				eID = self % MLRK % depth(Depth) % eID(lID)
@@ -1204,23 +1662,34 @@ slavecoord:             DO l = 1, 4
 			 end do
 !$omp end do
 
-         else
+      else
 !$omp do schedule(runtime)
-			 do eID = 1, size(self % elements)
-										   
-				fIDs = self % elements(eID) % faceIDs
-				call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
-																	self % faces(fIDs(1)),&
-																	self % faces(fIDs(2)),&
-																	self % faces(fIDs(3)),&
-																	self % faces(fIDs(4)),&
-																	self % faces(fIDs(5)),&
-																	self % faces(fIDs(6)) )
-			 end do
+         do eID = 1, size(self % elements)
+                              
+         fIDs = self % elements(eID) % faceIDs
+            if (.not.self%nonconforming) then 
+               call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
+                                                               fFR=self % faces(fIDs(1)),&
+                                                               fBK=self % faces(fIDs(2)),&
+                                                               fBOT=self % faces(fIDs(3)),&
+                                                               fR=self % faces(fIDs(4)),&
+                                                               fT=self % faces(fIDs(5)),&
+                                                               fL=self % faces(fIDs(6)))
+            else 
+               call self % elements(eID) % ProlongGradientsToFaces(nGradEqn, &
+                                                               fFR=self % faces(fIDs(1)),&
+                                                               fBK=self % faces(fIDs(2)),&
+                                                               fBOT=self % faces(fIDs(3)),&
+                                                               fR=self % faces(fIDs(4)),&
+                                                               fT=self % faces(fIDs(5)),&
+                                                               fL=self % faces(fIDs(6)),&
+                                                               faces=self % faces )
+            end if 
+         end do
 !$omp end do
-         end if
+      end if
 
-      end subroutine HexMesh_ProlongGradientsToFaces
+   end subroutine HexMesh_ProlongGradientsToFaces
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !
@@ -1237,95 +1706,95 @@ slavecoord:             DO l = 1, 4
 !           eNzeta:  Polynomial order 3 for neighbor element
 !           eGlobID: Global ID of neighbor element
 !     ------------------------------------------------------------------------------------
-      subroutine HexMesh_UpdateMPIFacesPolynomial(self)
-         use MPI_Face_Class
-         implicit none
-         !-arguments----------------------------------------------------------
-         class(HexMesh)         :: self
+   subroutine HexMesh_UpdateMPIFacesPolynomial(self)
+      use MPI_Face_Class
+      implicit none
+      !-arguments----------------------------------------------------------
+      class(HexMesh)         :: self
 #ifdef _HAS_MPI_
-         !-local-variables----------------------------------------------------
-         integer            :: mpifID, fID, thisSide, domain, ierr
-         integer            :: i, j, k, counter
-		 integer 			:: nShared, nreqs, idx_send
-		 integer, allocatable :: all_reqs(:)
-         !--------------------------------------------------------------------
+      !-local-variables----------------------------------------------------
+      integer            :: mpifID, fID, thisSide, domain, ierr
+      integer            :: i, j, k, counter
+      integer 			:: nShared, nreqs, idx_send
+      integer, allocatable :: all_reqs(:)
+      !--------------------------------------------------------------------
 
-         if ( .not. MPI_Process % doMPIAction .or. .not. (self % MPIfaces % constructed)  ) return
+      if ( .not. MPI_Process % doMPIAction .or. .not. (self % MPIfaces % constructed)  ) return
 
-		 nShared = self % MPIfaces % nDomainShared
-		 ! Return when no faces are shared
-		 if (nShared <= 0) return
+      nShared = self % MPIfaces % nDomainShared
+      ! Return when no faces are shared
+      if (nShared <= 0) return
 
-		associate (MPIfaces => self % MPIfaces)
-		
-		 ! Allocate and initialize combined request array (recv slots first, then send slots)
-		 nreqs = 2 * nShared
-		 allocate(all_reqs(nreqs))
-		 all_reqs = MPI_REQUEST_NULL
+   associate (MPIfaces => self % MPIfaces)
+   
+      ! Allocate and initialize combined request array (recv slots first, then send slots)
+      nreqs = 2 * nShared
+      allocate(all_reqs(nreqs))
+      all_reqs = MPI_REQUEST_NULL
 !
 !        ***************************
 !        Perform the receive request
 !        ***************************
 !
-         do k = 1, nShared
-			domain = MPIfaces % listDomain(k)
-			if (MPIfaces % faces(domain) % no_of_faces > 0) then
-				call MPIfaces % faces(domain) % RecvN(domain, all_reqs(k))
-			end if 
-         end do
+      do k = 1, nShared
+      domain = MPIfaces % listDomain(k)
+      if (MPIfaces % faces(domain) % no_of_faces > 0) then
+         call MPIfaces % faces(domain) % RecvN(domain, all_reqs(k))
+      end if 
+      end do
 !
 !        *********************
 !        Send faces polynomial
 !        *********************
 !
-		 idx_send = nShared + 1
-         do k = 1, nShared
-			domain = MPIfaces % listDomain(k)
-			
-			if (MPIfaces % faces(domain) % no_of_faces <= 0) then
-				idx_send = idx_send + 1
-				cycle
-			end if
+      idx_send = nShared + 1
+      do k = 1, nShared
+      domain = MPIfaces % listDomain(k)
+      
+      if (MPIfaces % faces(domain) % no_of_faces <= 0) then
+         idx_send = idx_send + 1
+         cycle
+      end if
 !
 !           -----------------------
 !           Gather faces polynomial
 !           -----------------------
 !
-            counter = 1
-			
-            do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
-               fID = MPIfaces % faces(domain) % faceIDs(mpifID)
-               thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
-			   
-               associate( f => self % faces(fID))
-               associate( e => self % elements(maxval(f % elementIDs)) )
-               MPIfaces % faces(domain) % Nsend(counter:counter+1  ) = e % Nxyz(axisMap(:,f % elementSide(thisSide)))
-               MPIfaces % faces(domain) % Nsend(counter+2:counter+4) = e % Nxyz
-               MPIfaces % faces(domain) % Nsend(counter+5)           = e % globID
+         counter = 1
+      
+         do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
+            fID = MPIfaces % faces(domain) % faceIDs(mpifID)
+            thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
+         
+            associate( f => self % faces(fID))
+            associate( e => self % elements(maxval(f % elementIDs)) )
+            MPIfaces % faces(domain) % Nsend(counter:counter+1  ) = e % Nxyz(axisMap(:,f % elementSide(thisSide)))
+            MPIfaces % faces(domain) % Nsend(counter+2:counter+4) = e % Nxyz
+            MPIfaces % faces(domain) % Nsend(counter+5)           = e % globID
 
-               counter = counter + 6
-               end associate
-               end associate
-            end do
+            counter = counter + 6
+            end associate
+            end associate
+         end do
 !
 !           ---------------------
 !           Send faces polynomial
 !           ---------------------
 !
-            call self % MPIfaces % faces(domain) % SendN(domain, all_reqs(idx_send))
-			idx_send = idx_send + 1
-         end do
+         call self % MPIfaces % faces(domain) % SendN(domain, all_reqs(idx_send))
+      idx_send = idx_send + 1
+      end do
 !
 !        ********************************************
 !        Wait for all posted operations (recv + send)
 !        ********************************************
 !
-		 call MPI_Waitall(nreqs, all_reqs, MPI_STATUSES_IGNORE, ierr)
-		 
-		 deallocate(all_reqs)
-		end associate
+      call MPI_Waitall(nreqs, all_reqs, MPI_STATUSES_IGNORE, ierr)
+      
+      deallocate(all_reqs)
+   end associate
 #endif
-      end subroutine HexMesh_UpdateMPIFacesPolynomial
+   end subroutine HexMesh_UpdateMPIFacesPolynomial
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -1511,6 +1980,7 @@ slavecoord:             DO l = 1, 4
                thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
                if ( .not. MPIFaceInLevel(self, fID, thisSide, lvl, self % MPIfacesDepthU, .true.) ) cycle
                associate(f => self % faces(fID))
+
                do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
                   MPIfaces % faces(domain) % U_xyzsend(counter:counter+nEqn-1) = f % storage(thisSide) % U_x(1:nEqn,i,j)
                   counter = counter + nEqn
@@ -1642,6 +2112,7 @@ slavecoord:             DO l = 1, 4
 		end associate
 #endif
       end subroutine HexMesh_UpdateMPIFacesAviscFlux
+
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -1738,12 +2209,313 @@ slavecoord:             DO l = 1, 4
       end subroutine HexMesh_UpdateMPIFacesBaseSolution
 #endif
 !
+      !////////////////////////////////////////////////////////////////////////
+!
+subroutine HexMesh_UpdateMPIFacesMortarFlux(self, nEqn)
+         use MPI_Face_Class
+         implicit none
+         class(HexMesh)         :: self
+         integer,    intent(in) :: nEqn
+#ifdef _HAS_MPI_
+         integer            :: mpifID, fID, thisSide, domain
+         integer            :: i, j, counter, k, ierr
+         integer            :: nShared, nreqs, idx_send
+         integer, allocatable :: all_reqs(:)
+
+         if ( .not. MPI_Process % doMPIAction ) return
+
+         nShared = self % MPIfaces % nDomainShared
+         if (nShared <= 0) return
+
+         associate (MPIfaces => self % MPIfaces)
+
+         nreqs = 2 * nShared
+         allocate(all_reqs(nreqs))
+         all_reqs = MPI_REQUEST_NULL
+!
+!        Receive
+!
+         do k = 1, nShared
+            domain = MPIfaces % listDomain(k)
+            if (MPIfaces % faces(domain) % no_of_faces > 0) then
+               call MPIfaces % faces(domain) % RecvMortarFlux(domain, nEqn, all_reqs(k))
+            end if
+         end do
+!
+!        Send
+!
+         idx_send = nShared + 1
+         do k = 1, nShared
+            domain = MPIfaces % listDomain(k)
+            if (MPIfaces % faces(domain) % no_of_faces <= 0) then
+               idx_send = idx_send + 1
+               cycle
+            end if
+
+            counter = 1
+            do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
+               fID = MPIfaces % faces(domain) % faceIDs(mpifID)
+               thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
+               associate(f => self % faces(fID))
+               if (f % MortarType == MORTAR_SMALL4) then
+                  do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                     MPIfaces % faces(domain) % Flux_M_Send(counter:counter+nEqn-1) = &
+                        f % storage(1) % MortarFlux(1:nEqn,i,j)
+                     counter = counter + nEqn
+                  end do               ; end do
+               end if
+               end associate
+            end do
+
+            call MPIfaces % faces(domain) % SendMortarFlux(domain, nEqn, all_reqs(idx_send))
+            idx_send = idx_send + 1
+         end do
+
+         call MPI_Waitall(nreqs, all_reqs, MPI_STATUSES_IGNORE, ierr)
+         deallocate(all_reqs)
+         end associate
+#endif
+end subroutine HexMesh_UpdateMPIFacesMortarFlux
+!
+!////////////////////////////////////////////////////////////////////////
+!
+subroutine HexMesh_UpdateMPIFacesGradMortarFlux(self, nEqn)
+   use MPI_Face_Class
+   implicit none
+   class(HexMesh)         :: self
+   integer,    intent(in) :: nEqn
+#ifdef _HAS_MPI_
+   integer            :: mpifID, fID, thisSide, domain
+   integer            :: i, j, counter, k, ierr
+   integer            :: nShared, nreqs, idx_send
+   integer, allocatable :: all_reqs(:)
+
+   if ( .not. MPI_Process % doMPIAction ) return
+
+   nShared = self % MPIfaces % nDomainShared
+   if (nShared <= 0) return
+
+   associate (MPIfaces => self % MPIfaces)
+
+   nreqs = 2 * nShared
+   allocate(all_reqs(nreqs))
+   all_reqs = MPI_REQUEST_NULL
+!
+!        Receive
+!
+   do k = 1, nShared
+      domain = MPIfaces % listDomain(k)
+      if (MPIfaces % faces(domain) % no_of_faces > 0) then
+         call MPIfaces % faces(domain) % RecvMortarGradFlux(domain, nEqn, all_reqs(k))
+      end if
+   end do
+!
+!        Send
+!
+   idx_send = nShared + 1
+   do k = 1, nShared
+      domain = MPIfaces % listDomain(k)
+      if (MPIfaces % faces(domain) % no_of_faces <= 0) then
+         idx_send = idx_send + 1
+         cycle
+      end if
+
+      counter = 1
+      do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
+         fID = MPIfaces % faces(domain) % faceIDs(mpifID)
+         thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
+         associate(f => self % faces(fID))
+         if (f % MortarType == MORTAR_SMALL4) then
+            do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+               MPIfaces % faces(domain) % GradFlux_M_Send(counter:counter+nEqn-1) = &
+                  f % storage(1) % GradMortarFlux(1:nEqn,1,i,j)
+               counter = counter + nEqn
+            end do               ; end do
+            do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+               MPIfaces % faces(domain) % GradFlux_M_Send(counter:counter+nEqn-1) = &
+                  f % storage(1) % GradMortarFlux(1:nEqn,2,i,j)
+               counter = counter + nEqn
+            end do               ; end do
+            do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+               MPIfaces % faces(domain) % GradFlux_M_Send(counter:counter+nEqn-1) = &
+                  f % storage(1) % GradMortarFlux(1:nEqn,3,i,j)
+               counter = counter + nEqn
+            end do               ; end do
+         end if
+         end associate
+      end do
+
+      call MPIfaces % faces(domain) % SendMortarGradFlux(domain, nEqn, all_reqs(idx_send))
+      idx_send = idx_send + 1
+   end do
+
+   call MPI_Waitall(nreqs, all_reqs, MPI_STATUSES_IGNORE, ierr)
+
+   deallocate(all_reqs)
+   
+   end associate
+#endif
+end subroutine HexMesh_UpdateMPIFacesGradMortarFlux
+!
+!////////////////////////////////////////////////////////////////////////
+!
+subroutine HexMesh_UpdateMPIFacesMortarFluxJac(self, nEqn)
+         use MPI_Face_Class
+         implicit none
+         class(HexMesh)         :: self
+         integer,    intent(in) :: nEqn
+#ifdef _HAS_MPI_
+#ifdef NAVIERSTOKES
+         integer            :: mpifID, fID, thisSide, domain
+         integer            :: i, j, counter, k, ierr
+         integer            :: nShared, nreqs, idx_send
+         integer, allocatable :: all_reqs(:)
+
+         if ( .not. MPI_Process % doMPIAction ) return
+
+         nShared = self % MPIfaces % nDomainShared
+         if (nShared <= 0) return
+
+         associate (MPIfaces => self % MPIfaces)
+
+         nreqs = 2 * nShared
+         allocate(all_reqs(nreqs))
+         all_reqs = MPI_REQUEST_NULL
+!
+!        Receive
+!
+         do k = 1, nShared
+            domain = MPIfaces % listDomain(k)
+            if (MPIfaces % faces(domain) % no_of_faces > 0) then
+               call MPIfaces % faces(domain) % RecvMortarFluxJac(domain, nEqn, all_reqs(k))
+            end if
+         end do
+!
+!        Send
+!
+         idx_send = nShared + 1
+         do k = 1, nShared
+            domain = MPIfaces % listDomain(k)
+            if (MPIfaces % faces(domain) % no_of_faces <= 0) then
+               idx_send = idx_send + 1
+               cycle
+            end if
+
+            counter = 1
+            do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
+               fID = MPIfaces % faces(domain) % faceIDs(mpifID)
+               thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
+               associate(f => self % faces(fID))
+               if (f % MortarType == MORTAR_SMALL4) then
+                  do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                     MPIfaces % faces(domain) % FluxJac_M_Send(counter:counter+nEqn*nEqn-1) = &
+                         reshape( f % storage(1) % MortarFlux_J(:,:,i,j), [nEqn*nEqn] )
+                     counter = counter + nEqn*nEqn
+                  end do               ; end do
+               end if
+               end associate
+            end do
+
+            call MPIfaces % faces(domain) % SendMortarFluxJac(domain, nEqn, all_reqs(idx_send))
+            idx_send = idx_send + 1
+         end do
+
+         call MPI_Waitall(nreqs, all_reqs, MPI_STATUSES_IGNORE, ierr)
+         deallocate(all_reqs)
+         end associate
+#endif
+#endif 
+end subroutine HexMesh_UpdateMPIFacesMortarFluxJac
+!
+!////////////////////////////////////////////////////////////////////////
+!
+subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac(self, nEqn)
+   use MPI_Face_Class
+   implicit none
+   class(HexMesh)         :: self
+   integer,    intent(in) :: nEqn
+#ifdef _HAS_MPI_
+#ifdef NAVIERSTOKES
+   integer            :: mpifID, fID, thisSide, domain
+   integer            :: i, j, counter, k, ierr
+   integer            :: nShared, nreqs, idx_send
+   integer, allocatable :: all_reqs(:)
+
+   if ( .not. MPI_Process % doMPIAction ) return
+
+   nShared = self % MPIfaces % nDomainShared
+   if (nShared <= 0) return
+
+   associate (MPIfaces => self % MPIfaces)
+
+   nreqs = 2 * nShared
+   allocate(all_reqs(nreqs))
+   all_reqs = MPI_REQUEST_NULL
+!
+!        Receive
+!
+   do k = 1, nShared
+      domain = MPIfaces % listDomain(k)
+      if (MPIfaces % faces(domain) % no_of_faces > 0) then
+         call MPIfaces % faces(domain) % RecvMortarGradFluxJac(domain, nEqn, all_reqs(k))
+      end if
+   end do
+!
+!        Send
+!
+   idx_send = nShared + 1
+   do k = 1, nShared
+      domain = MPIfaces % listDomain(k)
+      if (MPIfaces % faces(domain) % no_of_faces <= 0) then
+         idx_send = idx_send + 1
+         cycle
+      end if
+
+      counter = 1
+      do mpifID = 1, MPIfaces % faces(domain) % no_of_faces
+         fID = MPIfaces % faces(domain) % faceIDs(mpifID)
+         thisSide = MPIfaces % faces(domain) % elementSide(mpifID)
+         associate(f => self % faces(fID))
+         if (f % MortarType == MORTAR_SMALL4) then
+            do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+               MPIfaces % faces(domain) % GradFluxJac_M_Send(counter:counter+nEqn*nEqn-1) = &
+                  reshape( f % storage(1) % GradMortarFlux_J(:,:,1,i,j), [nEqn*nEqn] )
+               counter = counter + nEqn*nEqn
+            end do               ; end do
+            do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+               MPIfaces % faces(domain) % GradFluxJac_M_Send(counter:counter+nEqn*nEqn-1) = &
+                  reshape( f % storage(1) % GradMortarFlux_J(:,:,2,i,j), [nEqn*nEqn] )
+               counter = counter + nEqn*nEqn
+            end do               ; end do
+            do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+               MPIfaces % faces(domain) % GradFluxJac_M_Send(counter:counter+nEqn*nEqn-1) = &
+                  reshape( f % storage(1) % GradMortarFlux_J(:,:,3,i,j), [nEqn*nEqn] )
+               counter = counter + nEqn*nEqn
+            end do               ; end do
+         end if
+         end associate
+      end do
+
+      call MPIfaces % faces(domain) % SendMortarGradFluxJac(domain, nEqn, all_reqs(idx_send))
+      idx_send = idx_send + 1
+   end do
+
+   call MPI_Waitall(nreqs, all_reqs, MPI_STATUSES_IGNORE, ierr)
+
+   deallocate(all_reqs)
+   
+   end associate
+#endif
+#endif 
+end subroutine HexMesh_UpdateMPIFacesGradMortarFluxJac
+!
 !////////////////////////////////////////////////////////////////////////
 !
 !     --------------------------------------------------------------------------------
 !     Subroutine to gather the MPIFaces solution Q (From MPI Storage to Faces Storage)
 !     --------------------------------------------------------------------------------
       subroutine HexMesh_GatherMPIFacesSolution(self, nEqn)
+         use FaceClass
          implicit none
          !-arguments----------------------------------------------------------
          class(HexMesh)    :: self
@@ -1776,6 +2548,9 @@ slavecoord:             DO l = 1, 4
                   f % storage(otherSide(thisSide)) % Q(1:nEqn,i,j) = self % MPIfaces % faces(domain) % Qrecv(counter:counter+nEqn-1)
                   counter = counter + nEqn
                end do               ; end do
+               if (f % MortarType == MORTAR_SMALL4) then 
+                  call f % Interpolatebig2small(nEqn, f)
+               end if 
                end associate
             end do
          end do
@@ -1795,7 +2570,7 @@ slavecoord:             DO l = 1, 4
 #ifdef _HAS_MPI_
          !-local-variables----------------------------------------------------
          integer            :: mpifID, fID, thisSide, domain
-         integer            :: i, j, k, counter
+         integer            :: i, j, k, l, counter
          integer, parameter :: otherSide(2) = (/2,1/)
          !--------------------------------------------------------------------
 
@@ -1830,6 +2605,12 @@ slavecoord:             DO l = 1, 4
                   f % storage(otherSide(thisSide)) % U_z(1:nEqn,i,j) = self % MPIfaces % faces(domain) % U_xyzrecv(counter:counter+nEqn-1)
                   counter = counter + nEqn
                end do               ; end do
+
+               if (f % MortarType == MORTAR_SMALL4) then 
+                   do l=1,3
+                      call f % Interpolatebig2small(nEqn, f,grad=l)
+                   end do 
+                end if 
                end associate
             end do
          end do
@@ -1848,6 +2629,9 @@ slavecoord:             DO l = 1, 4
 
          MPIFaceInLevel = .true.
          if ( level <= 1 ) return
+         ! A big mortar face has entries for several remote small elements with possibly different levels, so the
+         ! two ranks could disagree on the message: mortar faces are exchanged at every level
+         if ( self % faces(fID) % MortarType .ne. MORTAR_NONE ) return
          if ( remote ) then
             lev = self % MLRK % MPIfaceRemoteLevel(depth, fID)
          else
@@ -1895,6 +2679,11 @@ slavecoord:             DO l = 1, 4
                      self % MPIfaces % faces(domain) % AviscfluxRecv(counter:counter+nEqn-1)
                   counter = counter + nEqn
                end do               ; end do
+!
+!              Small mortar face: the big face values must be interpolated to
+!              the small face points, as done for the solution and gradients
+!
+               if (f % MortarType == MORTAR_SMALL4) call f % Interpolatebig2small(nEqn, f, avisc=.true.)
                end associate
             end do
          end do
@@ -1939,12 +2728,231 @@ slavecoord:             DO l = 1, 4
                   f % storage(otherSide(thisSide)) % Qbase(:,i,j) = self % MPIfaces % faces(domain) % QBaseRecv(counter:counter+nEqn-1)
                   counter = counter + nEqn
                end do               ; end do
+               if (f % MortarType == MORTAR_SMALL4) then
+                  call f % Interpolatebig2smallacoustic(nEqn, f)
+               end if 
                end associate
             end do
          end do
 #endif
       end subroutine HexMesh_GatherMPIFacesBaseSolution
 #endif
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   subroutine HexMesh_GatherMPIFacesMortarFlux(self, nEqn)
+      implicit none
+      class(HexMesh)      :: self
+      integer, intent(in) :: nEqn
+#ifdef _HAS_MPI_
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+      integer            :: mpifID, fID, thisSide, domain
+      integer            :: i, j, counter,p, ierr, k
+      integer, parameter :: otherSide(2) = [2, 1]
+
+      if ( .not. MPI_Process % doMPIAction ) return
+!
+!        ***************
+!        Gather solution
+!        ***************
+!
+      do k = 1, self % MPIfaces % nDomainShared
+         domain = self % MPIfaces % listDomain(k)
+         if (self % MPIfaces % faces(domain) % no_of_faces <= 0) cycle
+         counter = 1
+
+         do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
+            fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
+            thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
+            associate(f => self % faces(fID))
+               if (f%MortarType == MORTAR_BIG) then 
+
+                  associate(fStar => f % storage(1) % Fstar)
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                        fStar(:,i,j) = fStar(:,i,j) + &
+                           self % MPIfaces % faces(domain) % Flux_M_Recv(counter:counter+nEqn-1)
+                        counter = counter + nEqn
+                     end do               ; end do
+
+                  end associate
+               end if 
+            end associate
+         end do
+
+      end do
+      call MPI_Barrier(MPI_COMM_WORLD, ierr)
+
+#endif
+   end subroutine HexMesh_GatherMPIFacesMortarFlux
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   subroutine HexMesh_GatherMPIFacesGradMortarFlux(self, nEqn)
+      implicit none
+      class(HexMesh)      :: self
+      integer, intent(in) :: nEqn
+#ifdef _HAS_MPI_
+!
+!        ---------------
+!        Local variables
+!        ---------------
+!
+      integer            :: mpifID, fID, thisSide, domain
+      integer            :: i, j, counter, d, ierr, k
+      integer, parameter :: otherSide(2) = [2, 1]
+
+      if ( .not. MPI_Process % doMPIAction ) return
+!
+!        ***************
+!        Gather solution
+!        ***************
+!
+      do k = 1, self % MPIfaces % nDomainShared
+         domain = self % MPIfaces % listDomain(k)
+         if (self % MPIfaces % faces(domain) % no_of_faces <= 0) cycle
+
+         counter = 1
+         do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
+            fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
+            thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
+            associate(f => self % faces(fID))
+               if (f%MortarType == MORTAR_BIG) then 
+
+                  associate(unStar => f % storage(1) % unStar)
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1) 
+                        unStar(:,1,i,j) = unStar(:,1,i,j) + &
+                           self % MPIfaces % faces(domain) % GradFlux_M_Recv(counter:counter+nEqn-1)
+                        counter = counter + nEqn
+                     end do               ; end do       
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1) 
+                        unStar(:,2,i,j) = unStar(:,2,i,j) + &
+                           self % MPIfaces % faces(domain) % GradFlux_M_Recv(counter:counter+nEqn-1)
+                        counter = counter + nEqn
+                     end do               ; end do  
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1) 
+                        unStar(:,3,i,j) = unStar(:,3,i,j) + &
+                           self % MPIfaces % faces(domain) % GradFlux_M_Recv(counter:counter+nEqn-1)
+                        counter = counter + nEqn
+                     end do               ; end do  
+
+                  end associate
+         end if 
+            end associate
+         end do
+      end do
+      call MPI_Barrier(MPI_COMM_WORLD, ierr)
+#endif
+   end subroutine HexMesh_GatherMPIFacesGradMortarFlux
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   subroutine HexMesh_GatherMPIFacesMortarFluxJac(self, nEqn)
+      implicit none
+      class(HexMesh)      :: self
+      integer, intent(in) :: nEqn
+#ifdef _HAS_MPI_
+#ifdef NAVIERSTOKES
+   !
+   !        ---------------
+   !        Local variables
+   !        ---------------
+   !
+      integer            :: mpifID, fID, thisSide, domain
+      integer            :: i, j, counter,p, ierr, k
+      integer, parameter :: otherSide(2) = [2, 1]
+   
+      if ( .not. MPI_Process % doMPIAction ) return
+   !
+   !        ***************
+   !        Gather solution
+   !        ***************
+   !
+      do k = 1, self % MPIfaces % nDomainShared
+         domain = self % MPIfaces % listDomain(k)
+         if (self % MPIfaces % faces(domain) % no_of_faces <= 0) cycle
+         counter = 1
+   
+         do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
+            fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
+            thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
+            associate(f => self % faces(fID))
+               if (f%MortarType == MORTAR_BIG) then 
+                  associate(dFStar_dqEl => f % storage(1) % dFStar_dqEl)
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                        dFStar_dqEl(:,:,i,j,2) = dFStar_dqEl(:,:,i,j,2) + reshape( &
+                             self % MPIfaces % faces(domain) % FluxJac_M_Recv(counter:counter+nEqn*nEqn-1), &
+                             [nEqn,nEqn] )
+                        counter = counter + nEqn*nEqn
+                     end do               ; end do
+                  end associate
+               end if 
+            end associate
+         end do
+   
+      end do
+      call MPI_Barrier(MPI_COMM_WORLD, ierr)
+   
+#endif
+#endif 
+   end subroutine HexMesh_GatherMPIFacesMortarFluxJac
+!
+!////////////////////////////////////////////////////////////////////////
+!
+   subroutine HexMesh_GatherMPIFacesGradMortarFluxJac(self, nEqn)
+      implicit none
+      class(HexMesh)      :: self
+      integer, intent(in) :: nEqn
+#ifdef _HAS_MPI_
+#ifdef NAVIERSTOKES
+      integer            :: mpifID, fID, thisSide, domain
+      integer            :: i, j, counter, d, ierr, k
+      integer, parameter :: otherSide(2) = [2, 1]
+   
+      if ( .not. MPI_Process % doMPIAction ) return
+   
+      do k = 1, self % MPIfaces % nDomainShared
+         domain = self % MPIfaces % listDomain(k)
+         if (self % MPIfaces % faces(domain) % no_of_faces <= 0) cycle
+   
+         counter = 1
+         do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
+            fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
+            thisSide = self % MPIfaces % faces(domain) % elementSide(mpifID)
+            associate(f => self % faces(fID))
+               if (f%MortarType == MORTAR_BIG) then 
+   
+                  associate(dFv_dGradQEl => f % storage(1) % dFv_dGradQEl)
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                        dFv_dGradQEl(:,:,1,i,j,2) = dFv_dGradQEl(:,:,1,i,j,2) + reshape( &
+                             self % MPIfaces % faces(domain) % GradFluxJac_M_Recv(counter:counter+nEqn*nEqn-1), &
+                             [nEqn,nEqn] )
+                        counter = counter + nEqn*nEqn
+                     end do               ; end do
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                        dFv_dGradQEl(:,:,2,i,j,2) = dFv_dGradQEl(:,:,2,i,j,2) + reshape( &
+                             self % MPIfaces % faces(domain) % GradFluxJac_M_Recv(counter:counter+nEqn*nEqn-1), &
+                             [nEqn,nEqn] )
+                        counter = counter + nEqn*nEqn
+                     end do               ; end do
+                     do j = 0, f % Nf(2)  ; do i = 0, f % Nf(1)
+                        dFv_dGradQEl(:,:,3,i,j,2) = dFv_dGradQEl(:,:,3,i,j,2) + reshape( &
+                             self % MPIfaces % faces(domain) % GradFluxJac_M_Recv(counter:counter+nEqn*nEqn-1), &
+                             [nEqn,nEqn] )
+                        counter = counter + nEqn*nEqn
+                     end do               ; end do
+                  end associate
+               end if 
+            end associate
+         end do
+      end do
+      call MPI_Barrier(MPI_COMM_WORLD, ierr)
+#endif
+#endif
+   end subroutine HexMesh_GatherMPIFacesGradMortarFluxJac
 !
 !////////////////////////////////////////////////////////////////////////
 !
@@ -2078,6 +3086,14 @@ slavecoord:             DO l = 1, 4
       write(STD_OUT,'(30X,A,A28,I10)') "->" , "Number of boundary faces: " , no_of_bdry_faces
       write(STD_OUT,'(30X,A,A28,I10)') "->" , "Order of curved faces: " , bFaceOrder
       write(STD_OUT,'(30X,A,A28,L10)') "->" , "2D extruded mesh: " , self % meshIs2D
+      if (self % nonconforming) then
+         write(STD_OUT,'(/)')
+         call Section_Header("Non-conforming interfaces")
+         write(STD_OUT,'(/)')
+         write(STD_OUT,'(30X,A,A28,I10)') "->", "Master mortars: ", self % nMasterMortars
+         write(STD_OUT,'(30X,A,A28,I10)') "->", "Slave faces: ",    self % nSlaveFaces
+      end if
+
 
 !     Describe the zones
 !     ------------------
@@ -2582,88 +3598,127 @@ slavecoord:             DO l = 1, 4
          integer               , intent(in)    :: nodes
          integer, optional     , intent(in)    :: facesList(:)
          !-local-variables----------------------------------------------
-         integer  :: fID, SideL, SideR, side, counter
+         integer  :: fID, SideL, SideR, side, counter, l
          integer  :: NelL(2), NelR(2)    ! Polynomial orders on left and right of a face
          integer  :: Nel(2,2)            ! Polynomial orders on left and right of a face - for MPI
          integer  :: globID
          integer  :: Nxyz(NDIM)
          integer  :: domain, MPI_NDOFS(MPI_Process % nProcs), mpifID
+         integer  :: MPI_MNDOFS(MPI_Process % nProcs)
          integer  :: num_of_Faces, ii, k
          integer, parameter :: other(2) = [2, 1]
+         real(kind=RP) :: offset(2)
          !--------------------------------------------------------------
 
-         if ( present(facesList) ) then
-            num_of_Faces = size(facesList)
-         else
-            num_of_Faces = size(self % faces)
-         end if
+        if ( present(facesList) ) then
+           num_of_Faces = size(facesList)
+        else
+           num_of_Faces = size(self % faces)
+        end if
 !
 !        ---------------------------------------------------------------------------
 !        Send polynomial orders across MPI faces
 !           -> Currently doing for all MPI faces (not taking into account facesList)
 !        ---------------------------------------------------------------------------
 !
-         if (mpi_partition % Constructed) call self % UpdateMPIFacesPolynomial
+        if (mpi_partition % Constructed) call self % UpdateMPIFacesPolynomial
 !
 !        ------------------------
 !        Link faces with elements
 !        ------------------------
 !
-         do ii = 1, num_of_Faces
+        do ii = 1, num_of_Faces
 
-            if ( present(facesList) ) then
-               fID = facesList(ii)
-            else
-               fID = ii
-            end if
-            associate (  f => self % faces(fID)   )
+           if ( present(facesList) ) then
+              fID = facesList(ii)
+           else
+              fID = ii
+           end if
+           associate (  f => self % faces(fID)   )
 
-            select case (f % faceType)
-            case (HMESH_INTERIOR)
-               associate(eL => self % elements(f % elementIDs(1)), &
-                         eR => self % elements(f % elementIDs(2))   )
+           select case (f % faceType)
+           case (HMESH_INTERIOR)
+              select case (f % MortarType)
+              case (0, 2)   
+               if (f % elementIDs(1)==0) then 
+                  associate(eR => self % elements(f % elementIDs(2))   )
+                     NelR = eR % Nxyz(axisMap(:, f % elementSide(2)))
+                     NelL = NelR
+                  end associate 
+               end if 
+               if (f % elementIDs(2)==0) then 
+                  associate(eL => self % elements(f % elementIDs(1))   )
+                     NelL = eL % Nxyz(axisMap(:, f % elementSide(1)))
+                     NelR = NelL
+                  end associate 
+                  end if 
+               if ((f % elementIDs(1) .ne. 0) .and.  (f % elementIDs(2) .ne. 0) ) then 
+                 associate(eL => self % elements(f % elementIDs(1)), &
+                             eR => self % elements(f % elementIDs(2))   )
+!
+!                 Get polynomial orders of elements
+!                 ---------------------------------
+                 NelL = eL % Nxyz(axisMap(:, f % elementSide(1)))
+                 NelR = eR % Nxyz(axisMap(:, f % elementSide(2)))
+!
+!                 Fill connectivity of element type
+!                 ---------------------------------
+                 SideL = f % elementSide(1)
+                 SideR = f % elementSide(2)
+!
+!                 Construct connectivity
+!                 ----------------------
+
+                 eL % NumberOfConnections(SideL) = 1
+                 call eL % Connection(SideL) % Construct(eR % GlobID, eR % Nxyz)
+
+                 eR % NumberOfConnections(SideR) = 1
+                 call eR % Connection(SideR) % Construct(eL % GlobID, eL % Nxyz)
+                 end associate
+               end if 
+                 if (f % MortarType == MORTAR_SMALL4) then 
+                 offset(1)=0.5_RP
+                 offset(2)=0.5_RP
+                  call f % LinkWithElements(NelL, NelR, nodes, offset)
+   
+                 elseif (f % MortarType == MORTAR_NONE) then 
+                 call f % LinkWithElements(NelL, NelR, nodes)
+                 end if 
+               
+              case (1) 
+             
+                 associate(eL => self % elements(f % elementIDs(1)))
+!
+!                 Get polynomial orders of elements
+!                 ---------------------------------
+                 NelL = eL % Nxyz(axisMap(:, f % elementSide(1)))
+                 NelR = NelL
+   
+                 end associate
+                 call f % LinkWithElements(NelL, NelR, nodes)   
+
+              end select  
+
+           case (HMESH_BOUNDARY)
+              associate(eL => self % elements(f % elementIDs(1)))
 !
 !              Get polynomial orders of elements
 !              ---------------------------------
-               NelL = eL % Nxyz(axisMap(:, f % elementSide(1)))
-               NelR = eR % Nxyz(axisMap(:, f % elementSide(2)))
-!
-!              Fill connectivity of element type
-!              ---------------------------------
-               SideL = f % elementSide(1)
-               SideR = f % elementSide(2)
-!
-!              Construct connectivity
-!              ----------------------
-               eL % NumberOfConnections(SideL) = 1
-               call eL % Connection(SideL) % Construct(eR % GlobID, eR % Nxyz)
+              NelL = eL % Nxyz(axisMap(:, f % elementSide(1)))
+              NelR = NelL
 
-               eR % NumberOfConnections(SideR) = 1
-               call eR % Connection(SideR) % Construct(eL % GlobID, eL % Nxyz)
-               end associate
+              ! Default NumberOfConnections = 0
+              end associate
 
-               call f % LinkWithElements(NelL, NelR, nodes)
-
-            case (HMESH_BOUNDARY)
-               associate(eL => self % elements(f % elementIDs(1)))
-!
-!              Get polynomial orders of elements
-!              ---------------------------------
-               NelL = eL % Nxyz(axisMap(:, f % elementSide(1)))
-               NelR = NelL
-
-               ! Default NumberOfConnections = 0
-               end associate
-
-               call f % LinkWithElements(NelL, NelR, nodes)
+              call f % LinkWithElements(NelL, NelR, nodes)
 
 !           case (HMESH_MPI): Do nothing. MPI faces are constructed in the next step.
 
-            end select
+           end select
 
 
-            end associate
-         end do
+           end associate
+        end do
 !
 !        -----------------------------------------------
 !        Gather faces polynomial and link MPI faces
@@ -2683,28 +3738,44 @@ slavecoord:             DO l = 1, 4
                   fID  = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                   side = self % MPIfaces % faces(domain) % elementSide(mpifID)   ! face side 1/2
 
-                  associate( f => self % faces(fID) )
-                  associate( e => self % elements(maxval(f % elementIDs)) )
-
+                 associate( f => self % faces(fID) )
+                 associate( e => self % elements(maxval(f % elementIDs)) )
+                  select case (f % MortarType)
+                  case (0, 2)   
                   sideL = f % elementSide(side)                                  ! element side 1/2/3/4/5/6
-
                   Nel(:,      side ) = e % Nxyz(axisMap(:,sideL))
                   Nel(:,other(side)) = self % MPIfaces % faces(domain) % Nrecv(counter:counter+1)
-
-                  call f % LinkWithElements(Nel(:,1), Nel(:,2), nodes)
-
-                  Nxyz   = self % MPIfaces % faces(domain) % Nrecv(counter+2:counter+4)
+                  if (f % MortarType == MORTAR_SMALL4) then 
+                   offset=0.5_RP
+                   call f % LinkWithElements(Nel(:,1), Nel(:,2), nodes, offset)
+                  elseif (f % MortarType == MORTAR_NONE ) then 
+                   call f % LinkWithElements(Nel(:,1), Nel(:,2), nodes)
+                  end if 
+                   Nxyz   = self % MPIfaces % faces(domain) % Nrecv(counter+2:counter+4)
                   globID = self % MPIfaces % faces(domain) % Nrecv(counter+5)
-
+ 
                   e % NumberOfConnections (sideL) = 1
                   call e % Connection(sideL) % construct (globID,Nxyz)
                   counter = counter + 6
+               case (1)
+                 sideL = f % elementSide(side)                                  ! element side 1/2/3/4/5/6
 
-                  end associate
-                  end associate
-               end do
-            end do
-         end if
+                 Nel(:, side ) = e % Nxyz(axisMap(:,sideL))
+                 Nel(:,other(side))= Nel(:, side ) 
+                 call f % LinkWithElements(Nel(:,1), Nel(:,2), nodes)
+
+                 Nxyz   = self % MPIfaces % faces(domain) % Nrecv(counter+2:counter+4)
+                 globID = self % MPIfaces % faces(domain) % Nrecv(counter+5)
+
+                 e % NumberOfConnections (sideL) = 1
+                 call e % Connection(sideL) % construct (globID,Nxyz)
+                 counter = counter + 6
+               end select 
+                 end associate
+                 end associate
+              end do
+           end do
+        end if
 #endif
 !
 !        --------------------------
@@ -2712,38 +3783,75 @@ slavecoord:             DO l = 1, 4
 !           TODO: This can be optimized when facesList is present
 !        --------------------------
 !
-         if ( MPI_Process % doMPIAction ) then
-            if ( .not. allocated(self % MPIfaces % faces) ) return
+        if ( MPI_Process % doMPIAction ) then
+           if ( .not. allocated(self % MPIfaces % faces) ) return
 #if _HAS_MPI_
             MPI_NDOFS = 0
-
+            MPI_MNDOFS = 0
             do domain = 1, MPI_Process % nProcs
 			   if (self % MPIfaces % faces(domain) % no_of_faces <= 0) cycle 
 			   
                do mpifID = 1, self % MPIfaces % faces(domain) % no_of_faces
                   fID = self % MPIfaces % faces(domain) % faceIDs(mpifID)
                   associate( fc => self % faces(fID) )
+!
+!                 The MPI mortar exchange packs the big face data with the small face
+!                 orders (Nf) on both sides (and the big face side assumes that the
+!                 remote small elements have its own orders): p-nonconforming mortars
+!                 across partitions are not supported yet
+!
+                  if (fc % MortarType == MORTAR_SMALL4) then
+                     if (any(fc % NfLeft /= fc % NfRight)) then
+                        write(STD_OUT,'(A,I0,A,2I3,A,2I3)') "Error: MPI mortar face ", fID, &
+                              " has different polynomial orders on the big side (", fc % NfLeft, &
+                              ") and on the small side (", fc % NfRight
+                        error stop "p-nonconforming h-mortars across MPI partitions are not supported"
+                     end if
+                  end if
                   MPI_NDOFS(domain) = MPI_NDOFS(domain) + product(fc % Nf + 1)
+                  if (fc % MortarType == MORTAR_BIG .OR. fc % MortarType == MORTAR_SMALL4) then 
+                        MPI_MNDOFS(domain) = MPI_MNDOFS(domain) + product(fc % Nf + 1)
+                  end if 
                   end associate
                end do
             end do
 
 #if defined(NAVIERSTOKES)
-            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NGRAD, MPI_NDOFS)
+         if (.not.self % nonconforming) then 
+           call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NGRAD, MPI_NDOFS)
+         else 
+            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NGRAD, MPI_NDOFS, MPI_MNDOFS)
+         end if 
 #elif defined(INCNS)
+         if (.not.self % nonconforming) then             
             call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS)
-#elif defined(CAHNHILLIARD) && !defined(MULTIPHASE)
-            call ConstructMPIFacesStorage(self % MPIfaces, NCOMP, NCOMP, MPI_NDOFS)
-#elif defined(MULTIPHASE)
-            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS)
-#elif defined(ACOUSTIC)
-            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS, NCONSB_in=NCONSB)
-#endif
-
-#endif
+         else
+            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS, MPI_MNDOFS)
          end if
+#elif defined(CAHNHILLIARD) && !defined(MULTIPHASE)
+         if (.not.self % nonconforming) then 
+            call ConstructMPIFacesStorage(self % MPIfaces, NCOMP, NCOMP, MPI_NDOFS)
+         else
+            call ConstructMPIFacesStorage(self % MPIfaces, NCOMP, NCOMP, MPI_NDOFS, MPI_MNDOFS)
+         end if
+#elif defined(MULTIPHASE)
+         if (.not.self % nonconforming) then 
+            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS)
+         else
+            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS, MPI_MNDOFS)
+         end if
+#elif defined(ACOUSTIC)
+         if (.not.self % nonconforming) then 
+            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS, NCONSB_in=NCONSB)
+         else
+            call ConstructMPIFacesStorage(self % MPIfaces, NCONS, NCONS, MPI_NDOFS, MPI_MNDOFS, NCONSB_in=NCONSB)
+         end if
+#endif
 
-      end subroutine HexMesh_SetConnectivitiesAndLinkFaces
+#endif
+        end if
+
+     end subroutine HexMesh_SetConnectivitiesAndLinkFaces
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////
 !
@@ -2794,13 +3902,14 @@ slavecoord:             DO l = 1, 4
 		 sharedDomain = 0
          do domain = 1, MPI_Process % nProcs
             if ( no_of_mpifaces(domain) .ne. 0 ) then
+
                call self % MPIfaces % faces(domain) % Construct(no_of_mpifaces(domain))
 			   
 			   self % MPIfaces % nDomainShared = self % MPIfaces % nDomainShared+1
 			   sharedDomain(self % MPIfaces % nDomainShared) = domain
             end if
          end do
-		 ! Reallocate listDomain
+         ! Reallocate listDomain
 		 safedeallocate(self % MPIfaces % listDomain)
 		 allocate(self % MPIfaces % listDomain(self % MPIfaces % nDomainShared))
 		 self % MPIfaces % listDomain    = sharedDomain(1:self % MPIfaces % nDomainShared)
@@ -2818,13 +3927,22 @@ slavecoord:             DO l = 1, 4
             side = partition % element_mpifaceSide(bFace)
             eSide = partition % mpiface_elementSide(bFace)
             fID = self % elements(eID) % faceIDs(side)
+
 !
 !           Change the face to a HMESH_MPI
 !           ------------------------------
             associate(f => self % faces(fID))
             f % faceType = HMESH_MPI
-            f % rotation = partition % mpiface_rotation(bFace)
+!
+!           A big mortar face appears once per remote small face, and the
+!           rotation sent with each entry is that of the small face with respect
+!           to the big one: it belongs to the small face, not to the big face,
+!           whose (left) element is always oriented.
+!
+            if (f % MortarType /= MORTAR_BIG) f % rotation = partition % mpiface_rotation(bFace)
+
             f % elementIDs(eSide) = eID
+
             f % elementIDs(otherSide(eSide)) = HMESH_NONE   ! This makes sense since elementIDs are in local numbering...
             f % elementSide(eSide) = side
             f % elementSide(otherSide(eSide)) = partition % element_mpifaceSideOther(bFace)
@@ -2848,7 +3966,7 @@ slavecoord:             DO l = 1, 4
             self % MPIfaces % faces(domain) % elementSide(no_of_mpifaces(domain)) = eSide
 
          end do
-
+      
       end subroutine HexMesh_UpdateFacesWithPartition
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2903,7 +4021,10 @@ slavecoord:             DO l = 1, 4
 !
 !        Generate a local copy of SurfInfo
 !        ---------------------------------
+         !write(*,*) 'allocating surInfo line 3262'
          allocate ( SurfInfo(self % no_of_elements) )
+         !write(*,*) 'allocated surInfo line 3262'
+
          do ii=1, num_of_elements
             if ( present(elementList) ) then
                eID = elementList(ii)
@@ -2993,66 +4114,122 @@ slavecoord:             DO l = 1, 4
             select case (f % faceType)
 
             case (HMESH_INTERIOR)
-               eIDLeft  = f % elementIDs(1)
-               SideIDL  = f % elementSide(1)
-               NSurfL   = SurfInfo(eIDLeft) % facePatches(SideIDL) % noOfKnots - 1
+               if (f % MortarType == MORTAR_NONE .OR. f % MortarType == MORTAR_SMALL4) then
+                  eIDLeft  = f % elementIDs(1)
+                  SideIDL  = f % elementSide(1)
+                  NSurfL   = SurfInfo(eIDLeft) % facePatches(SideIDL) % noOfKnots - 1
+                  
 
-               eIDRight = f % elementIDs(2)
-               SideIDR  = f % elementSide(2)
-               NSurfR   = SurfInfo(eIDRight) % facePatches(SideIDR) % noOfKnots - 1
+                  eIDRight = f % elementIDs(2)
+                  SideIDR  = f % elementSide(2)
+                  NSurfR   = SurfInfo(eIDRight) % facePatches(SideIDR) % noOfKnots - 1
 
 !              If both surfaces are of order 1.. There's no need to continue analyzing face
 !              ----------------------------------------------------------------------------
-               if     ((SurfInfo(eIDLeft)  % IsHex8) .and. (SurfInfo(eIDRight) % IsHex8)) then
-                  cycle
-               elseif ((SurfInfo(eIDLeft)  % IsHex8) .and. all(NSurfR == 1) ) then
-                  cycle
-               elseif ((SurfInfo(eIDRight) % IsHex8) .and. all(NSurfL == 1) ) then
-                  cycle
-               elseif (all(NSurfL == 1) .and. all(NSurfR == 1) ) then
-                  cycle
-               elseif (any(NSurfL /= NSurfR)) then ! Only works for mesh files with isotropic boundary orders
-                  write(STD_OUT,*) 'WARNING: Curved face definitions in mesh are not consistent.'
-                  write(STD_OUT,*) '   Face:    ', fID
-                  write(STD_OUT,*) '   Elements:', f % elementIDs
-                  write(STD_OUT,*) '   N Left:  ', SurfInfo(eIDLeft)  % facePatches(SideIDL) % noOfKnots - 1
-                  write(STD_OUT,*) '   N Right: ', SurfInfo(eIDRight) % facePatches(SideIDR) % noOfKnots - 1
-               end if
+                  if     ((SurfInfo(eIDLeft)  % IsHex8) .and. (SurfInfo(eIDRight) % IsHex8)) then
+                     cycle
+                  elseif ((SurfInfo(eIDLeft)  % IsHex8) .and. all(NSurfR == 1) ) then
+                     cycle
+                  elseif ((SurfInfo(eIDRight) % IsHex8) .and. all(NSurfL == 1) ) then
+                     cycle
+                  elseif (all(NSurfL == 1) .and. all(NSurfR == 1) ) then
+                     cycle
+                  elseif (any(NSurfL /= NSurfR)) then ! Only works for mesh files with isotropic boundary orders
+                     write(STD_OUT,*) 'WARNING: Curved face definitions in mesh are not consistent.'
+                     write(STD_OUT,*) '   Face:    ', fID
+                     write(STD_OUT,*) '   Elements:', f % elementIDs
+                     write(STD_OUT,*) '   N Left:  ', SurfInfo(eIDLeft)  % facePatches(SideIDL) % noOfKnots - 1
+                     write(STD_OUT,*) '   N Right: ', SurfInfo(eIDRight) % facePatches(SideIDR) % noOfKnots - 1
+                  end if
 
-               CLN(1) = min(f % NfLeft(1),f % NfRight(1))
-               CLN(2) = min(f % NfLeft(2),f % NfRight(2))
+                  CLN(1) = min(f % NfLeft(1),f % NfRight(1))
+                  CLN(2) = min(f % NfLeft(2),f % NfRight(2))
 !
 !              Adapt the curved face order to the polynomial order
 !              ---------------------------------------------------
-               if ( any(CLN < NSurfL) ) then
-                  allocate(faceCL(1:3,CLN(1)+1,CLN(2)+1))
-                  call ProjectFaceToNewPoints(SurfInfo(eIDLeft) % facePatches(SideIDL), CLN(1), NodalStorage(CLN(1)) % xCGL, &
-                                                                                        CLN(2), NodalStorage(CLN(2)) % xCGL, faceCL)
-                  call SurfInfo(eIDLeft) % facePatches(SideIDL) % Destruct()
-                  call SurfInfo(eIDLeft) % facePatches(SideIDL) % Construct(NodalStorage(CLN(1)) % xCGL, &
-                                                                            NodalStorage(CLN(2)) % xCGL,faceCL)
-                  deallocate(faceCL)
-               end if
+                  if ( any(CLN < NSurfL) ) then
+                     allocate(faceCL(1:3,CLN(1)+1,CLN(2)+1))
+                     call ProjectFaceToNewPoints(SurfInfo(eIDLeft) % facePatches(SideIDL), CLN(1), NodalStorage(CLN(1)) % xCGL, &
+                                                                                          CLN(2), NodalStorage(CLN(2)) % xCGL, faceCL)
+                     call SurfInfo(eIDLeft) % facePatches(SideIDL) % Destruct()
+                     call SurfInfo(eIDLeft) % facePatches(SideIDL) % Construct(NodalStorage(CLN(1)) % xCGL, &
+                                                                              NodalStorage(CLN(2)) % xCGL,faceCL)
 
-               select case ( f % rotation )
-               case ( 1, 3, 4, 6 ) ! Local x and y axis are perpendicular
-                  if (CLN(1) /= CLN(2)) then
-                     buffer = CLN(1)
-                     CLN(1) = CLN(2)
-                     CLN(2) = buffer
+                     deallocate(faceCL)
                   end if
-               end select
 
-               if ( any(CLN < NSurfR) ) then       ! TODO JMT: I have added this.. is correct?      
-                  allocate(faceCL(1:3,CLN(1)+1,CLN(2)+1))
-                  call ProjectFaceToNewPoints(SurfInfo(eIDRight) % facePatches(SideIDR), CLN(1), NodalStorage(CLN(1)) % xCGL, &
-                                                                                         CLN(2), NodalStorage(CLN(2)) % xCGL, faceCL)
-                  call SurfInfo(eIDRight) % facePatches(SideIDR) % Destruct()
-                  call SurfInfo(eIDRight) % facePatches(SideIDR) % Construct(NodalStorage(CLN(1)) % xCGL,&
-                                                                             NodalStorage(CLN(2)) % xCGL,faceCL)
-                  deallocate(faceCL)
-               end if
+                  select case ( f % rotation )
+                  case ( 1, 3, 4, 6 ) ! Local x and y axis are perpendicular
+                     if (CLN(1) /= CLN(2)) then
+                        buffer = CLN(1)
+                        CLN(1) = CLN(2)
+                        CLN(2) = buffer
+                     end if
+                  end select
 
+                  if ( any(CLN < NSurfR) ) then       ! TODO JMT: I have added this.. is correct?      
+                     allocate(faceCL(1:3,CLN(1)+1,CLN(2)+1))
+                     call ProjectFaceToNewPoints(SurfInfo(eIDRight) % facePatches(SideIDR), CLN(1), NodalStorage(CLN(1)) % xCGL, &
+                                                                                          CLN(2), NodalStorage(CLN(2)) % xCGL, faceCL)
+                     call SurfInfo(eIDRight) % facePatches(SideIDR) % Destruct()
+                     call SurfInfo(eIDRight) % facePatches(SideIDR) % Construct(NodalStorage(CLN(1)) % xCGL,&
+                                                                              NodalStorage(CLN(2)) % xCGL,faceCL)
+                     deallocate(faceCL)
+                  end if
+               end if 
+               if (f % MortarType == MORTAR_BIG) then 
+                  if (f % elementIDs(1) > 0) then
+                     thisSide = 1
+                  else
+                     thisSide = 2
+                  end if
+
+                  eIDLeft  = f % elementIDs(thisSide)
+                  SideIDL  = f % elementSide(thisSide)
+                  if (eIDLeft <= 0) then
+                     write(STD_OUT,*) 'Mortar face has no local element, fID=', fID, &
+                                      ' elementIDs=', f % elementIDs
+                     error stop
+                  end if
+                  NSurfL   = SurfInfo(eIDLeft)  % facePatches(SideIDL) % noOfKnots - 1
+   
+                  if     (SurfInfo(eIDLeft) % IsHex8 .or. all(NSurfL == 1)) cycle
+   
+                  if (self % anisotropic  .and. (.not. self % meshIs2D) ) then
+                     CLN = bfOrder(f % zone)
+                  else
+                     if (thisSide == 1) then
+                        CLN(1) = f % NfLeft(1)
+                        CLN(2) = f % NfLeft(2)
+                     else
+                        CLN(1) = f % NfRight(1)
+                        CLN(2) = f % NfRight(2)
+                     end if
+                  end if
+
+                  if ( thisSide == 2 ) then    ! right faces need to be rotated
+                     select case ( f % rotation )
+                     case ( 1, 3, 4, 6 )       ! local x and y axis are perpendicular
+                        if (CLN(1) /= CLN(2)) then
+                           buffer = CLN(1)
+                           CLN(1) = CLN(2)
+                           CLN(2) = buffer
+                        end if
+                     end select
+                  end if
+   !
+   !              Adapt the curved face order to the polynomial order
+   !              ---------------------------------------------------
+                  if ( any(CLN < NSurfL) ) then
+                     allocate(faceCL(1:3,CLN(1)+1,CLN(2)+1))
+                     call ProjectFaceToNewPoints(SurfInfo(eIDLeft) % facePatches(SideIDL), CLN(1), NodalStorage(CLN(1)) % xCGL, &
+                                                                                           CLN(2), NodalStorage(CLN(2)) % xCGL, faceCL)
+                     call SurfInfo(eIDLeft) % facePatches(SideIDL) % Destruct()
+                     call SurfInfo(eIDLeft) % facePatches(SideIDL) % Construct(NodalStorage(CLN(1)) % xCGL, &
+                                                                               NodalStorage(CLN(2)) % xCGL,faceCL)
+                     deallocate(faceCL)
+                  end if
+               end if 
             case (HMESH_BOUNDARY)
                eIDLeft  = f % elementIDs(1)
                SideIDL  = f % elementSide(1)
@@ -3125,10 +4302,12 @@ slavecoord:             DO l = 1, 4
 !        Construct elements' geometry
 !        ----------------------------
 !
+!$omp parallel private(ii, eID, hexMap, hex8Map, genHexMap)
          allocate(hex8Map)
          call hex8Map % constructWithCorners(corners)
          allocate(genHexMap)
 
+!$omp do schedule(runtime)
          do ii=1, num_of_elements
             if ( present(elementList) ) then
                eID = elementList(ii)
@@ -3149,11 +4328,19 @@ slavecoord:             DO l = 1, 4
             call self % elements(eID) % ConstructGeometry (hexMap)
 
          end do
-!
+!$omp end do
+
+         CALL hex8Map % destruct()
+         DEALLOCATE(hex8Map)
+         CALL genHexMap % destruct()
+         DEALLOCATE(genHexMap)
+         nullify(hexMap)
+!$omp end parallel
 !        -------------------------
 !        Construct faces' geometry
 !        -------------------------
 !
+!$omp parallel do schedule(runtime) private(ii, fID, side, Nel, Nelf, rot)
          do ii=1, num_of_faces
             if ( present(facesList) ) then
                fID = facesList(ii)
@@ -3164,12 +4351,46 @@ slavecoord:             DO l = 1, 4
             associate(f => self % faces(fID))
             select case(f % faceType)
             case(HMESH_INTERIOR, HMESH_BOUNDARY)
+               if (self%nonconforming) then
+               select case (f % MortarType)
+               case (0, 1)
                associate(eL => self % elements(f % elementIDs(1)))
-               call f % geom % construct(f % Nf, f % NelLeft, f % NfLeft, eL % Nxyz, &
+
+               call f % geom % construct(f % Nf, f % NfLeft, f % NelLeft, eL % Nxyz, &
                                          eL % geom, eL % hexMap, f % elementSide(1), &
                                          f % projectionType(1), 1, 0 )
                end associate
+               case (2) 
+               associate(eR => self % elements(f % elementIDs(2)))
+  
+!              Small mortar faces are built from the small (right) element, as in
+!              the conforming case: pass (Nelf, Nel) in the right order and the
+!              face rotation of the small element with respect to the big face.
+               call f % geom % construct(f % Nf, f % NfRight, f % NelRight, eR % Nxyz, &
+                                         eR % geom, eR % hexMap, f % elementSide(2), &
+                                         f % projectionType(2), 2, f % rotation )
+               end associate
+               end select 
+            else 
+               if (f % elementIDs(1) > 0) then
+                  side = 1
+                  Nel  = f % NelLeft
+                  Nelf = f % NfLeft
+                  rot  = 0
+               else
+                  side = 2
+                  Nel  = f % NelRight
+                  Nelf = f % NfRight
+                  rot  = f % rotation
+               end if
 
+               associate(e => self % elements(f % elementIDs(side)))
+
+               call f % geom % construct(f % Nf, Nelf, Nel, e % Nxyz, &
+                                         e % geom, e % hexMap, f % elementSide(side), &
+                                         f % projectionType(side), side, rot )
+               end associate
+            end if
             case(HMESH_MPI)
                side = maxloc(f % elementIDs, dim=1)
 
@@ -3197,11 +4418,13 @@ slavecoord:             DO l = 1, 4
             end associate
 
          end do
+!$omp end parallel do
 !
 !        ------------------------------------------------------
 !        Compute the faces minimum orthogonal distance estimate
 !        ------------------------------------------------------
 !
+!$omp parallel do schedule(runtime) private(ii, fID, thisSide)
          do ii = 1, num_of_faces
             if ( present(facesList) ) then
                fID = facesList(ii)
@@ -3211,9 +4434,20 @@ slavecoord:             DO l = 1, 4
             associate(f => self % faces(fID))
             select case(f % faceType)
             case(HMESH_INTERIOR)
+               if (f % MortarType == MORTAR_NONE .OR. f % MortarType == MORTAR_SMALL4) then
                f % geom % h = min(minval(self % elements(f % elementIDs(1)) % geom % jacobian), &
                                   minval(self % elements(f % elementIDs(2)) % geom % jacobian)) &
                         / maxval(f % geom % jacobian)
+
+               elseif(f % MortarType == MORTAR_BIG) then 
+                  if (f % elementIDs(1) > 0) then
+                     thisSide = 1
+                  else
+                     thisSide = 2
+                  end if
+                  f % geom % h = minval(self % elements(f % elementIDs(thisSide)) % geom % jacobian) &
+                  / maxval(f % geom % jacobian)
+               end if
             case(HMESH_BOUNDARY)
                f % geom % h = minval(self % elements(f % elementIDs(1)) % geom % jacobian) &
                         / maxval(f % geom % jacobian)
@@ -3223,6 +4457,7 @@ slavecoord:             DO l = 1, 4
             end select
             end associate
          end do
+!$omp end parallel do
 
          if ( MPI_Process % doMPIAction ) then
             call CommunicateMPIFaceMinimumDistance(self)
@@ -3234,11 +4469,6 @@ slavecoord:             DO l = 1, 4
 !        ---------
 !
          deallocate (SurfInfo)
-         CALL hex8Map % destruct()
-         DEALLOCATE(hex8Map)
-         CALL genHexMap % destruct()
-         DEALLOCATE(genHexMap)
-		 nullify(hexMap)
 
       end subroutine HexMesh_ConstructGeometry
 
@@ -3601,11 +4831,11 @@ slavecoord:             DO l = 1, 4
          refs(MACH_REF)  = 0.0_RP
 #elif defined(ACOUSTIC)
          refs(GAMMA_REF) = thermodynamics % gamma
-         refs(RGAS_REF)  = thermodynamics % R
-         refs(RHO_REF)   = refValues      % rho
-         refs(V_REF)     = refValues      % V
-         refs(T_REF)     = refValues      % T
-         refs(MACH_REF)  = dimensionless  % Mach
+         refs(RGAS_REF) = thermodynamics % R
+         refs(RHO_REF) = refValues % rho
+         refs(V_REF) = refValues % V
+         refs(T_REF) = refValues % T
+         refs(MACH_REF) = dimensionless % Mach
 #else
          refs = 0.0_RP
 #endif
@@ -5209,12 +6439,11 @@ slavecoord:             DO l = 1, 4
          if (present(with_gradients) ) with_gradients = gradients
 
       END SUBROUTINE HexMesh_LoadSolution
-!
-!///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-!
+
+
 #if defined(ACOUSTIC)
 
-   subroutine HexMesh_InitializeBaseFlow(self, controlVariables)
+subroutine HexMesh_InitializeBaseFlow(self, controlVariables)
       use Physics_CAAKeywordsModule
       use FileReadingUtilities, only: getRealArrayFromString
       Implicit None
@@ -5281,13 +6510,11 @@ slavecoord:             DO l = 1, 4
       end if
 !
    end subroutine HexMesh_InitializeBaseFlow
-!
-!////////////////////////////////////////////////////////////////////////
-!
+   
     Subroutine HexMesh_SetUniformBaseFlow(self,Q_in)
         Implicit None
          CLASS(HexMesh)                  :: self
-         real(kind=RP), dimension(1:NCONSB), intent(in)  :: Q_in
+         real(kind=RP), dimension(1:NCONSB), intent(in) :: Q_in
 !
 !        ---------------
 !        Local variables
@@ -5689,7 +6916,7 @@ slavecoord:             DO l = 1, 4
 
 !////////////////////////////////////////////////////////////////////////
 !
-      subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
+subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
          implicit none
          class(HexMesh),    intent(inout) :: self
          integer,           intent(in)    :: nEqn
@@ -5699,23 +6926,35 @@ slavecoord:             DO l = 1, 4
 !        ---------------
 !
          integer  :: fIDs(6)
-         integer  :: eID, i
+         integer  :: eID
 
 !$omp do schedule(runtime) private(fIDs)
          do eID = 1, size(self % elements)
             fIDs = self % elements(eID) % faceIDs
-            call self % elements(eID) % ProlongBaseSolutionToFaces(nEqn, &
-                                                                   self % faces(fIDs(1)),&
-                                                                   self % faces(fIDs(2)),&
-                                                                   self % faces(fIDs(3)),&
-                                                                   self % faces(fIDs(4)),&
-                                                                   self % faces(fIDs(5)),&
-                                                                   self % faces(fIDs(6)) )
+               if (.not.self%nonconforming) then
+                  call self % elements(eID) % ProlongBaseSolutionToFaces(nEqn, &
+                                                                     self % faces(fIDs(1)),&
+                                                                     self % faces(fIDs(2)),&
+                                                                     self % faces(fIDs(3)),&
+                                                                     self % faces(fIDs(4)),&
+                                                                     self % faces(fIDs(5)),&
+                                                                     self % faces(fIDs(6)) )
+               else
+                  call self % elements(eID) % ProlongBaseSolutionToFaces(nEqn, &
+                                                                     fFR=self % faces(fIDs(1)),&
+                                                                     fBK=self % faces(fIDs(2)),&
+                                                                     fBOT=self % faces(fIDs(3)),&
+                                                                     fR=self % faces(fIDs(4)),&
+                                                                     fT=self % faces(fIDs(5)),&
+                                                                     fL=self % faces(fIDs(6)),&
+                                                                     faces=self % faces )
+               end if
          end do
 !$omp end do
 
       end subroutine HexMesh_ProlongBaseSolutionToFaces
 #endif
+  !
 !
 !///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 !
@@ -5975,6 +7214,7 @@ slavecoord:             DO l = 1, 4
             
             if( .not. self% IBM% active ) then
                do j = 0, fe % Nf(2) ; do i = 0, fe % Nf(1)
+                  
                   xP = fe % geom % x(:,i,j)
 
                   minimumDistance = HUGE(1.0_RP)
@@ -6116,6 +7356,7 @@ slavecoord:             DO l = 1, 4
       logical :: Face_St, FaceComputeQdot
       character(len=LINE_LENGTH) :: time_int
       character(len=LINE_LENGTH) :: mg_smoother
+      real(kind=RP), dimension(:,:,:),     pointer :: Qff
       !-----------------------------------------------------------
 
       if ( present(Face_Storage) ) then
@@ -6176,8 +7417,14 @@ slavecoord:             DO l = 1, 4
       if (Face_St) then
          do fID = 1, size(self % faces)
             associate ( f => self % faces(fID) )
-            call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, .FALSE., FaceComputeQdot)
-            call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, .FALSE., FaceComputeQdot)
+               if (f % MortarType == MORTAR_SMALL4) then 
+                  call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, .FALSE., FaceComputeQdot, Mortar=.TRUE.)
+                  call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, .FALSE., FaceComputeQdot, Mortar=.TRUE.)
+               else 
+               call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, .FALSE., FaceComputeQdot)
+               call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, .FALSE., FaceComputeQdot)
+            end if 
+
             end associate
          end do
       end if
@@ -6384,7 +7631,7 @@ subroutine HexMesh_pAdapt_MPI (self, NNew, controlVariables)
    type(Face)      , pointer :: f
    real(kind=RP)             :: sensor_value
 
-#if (!defined(NAVIERSTOKES) || !defined(INCNS))
+#if (!defined(NAVIERSTOKES))
    logical, parameter            :: computeGradients = .true.
 #endif
    !---------------------------------------------------
@@ -6467,8 +7714,14 @@ subroutine HexMesh_pAdapt_MPI (self, NNew, controlVariables)
 !$omp parallel do schedule(runtime) private(f)
    do fID=1, self % no_of_faces  !Construct All faces storage
       f => self % faces( fID )
-      call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, analyticalJac, FaceComputeQdot)
-      call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, analyticalJac, FaceComputeQdot)
+
+      if (f % MortarType == MORTAR_SMALL4) then
+         call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, analyticalJac, FaceComputeQdot, Mortar=.TRUE.)
+         call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, analyticalJac, FaceComputeQdot, Mortar=.TRUE.)
+      else
+         call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, analyticalJac, FaceComputeQdot)
+         call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, analyticalJac, FaceComputeQdot)
+      end if
    end do
 !$omp end parallel do
 
@@ -6559,7 +7812,7 @@ end subroutine HexMesh_pAdapt_MPI
       type(Zone_t)    , pointer :: zone
       type(Element)   , pointer :: e
       type(Face)      , pointer :: f
-#if (!defined(NAVIERSTOKES) || !(defined(INCNS)))
+#if (!defined(NAVIERSTOKES))
       logical, parameter            :: computeGradients = .true.
 #endif
       !---------------------------------------------------
@@ -6637,8 +7890,14 @@ end subroutine HexMesh_pAdapt_MPI
 !$omp parallel do private(f) schedule(runtime)
       do fID=1, size(facesArray)
          f => self % faces( facesArray(fID) )  ! associate fails here in intel compilers
-         call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, analyticalJac, FaceComputeQdot)
-         call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, analyticalJac, FaceComputeQdot)
+
+         if (f % MortarType == MORTAR_SMALL4) then
+            call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, analyticalJac, FaceComputeQdot, Mortar=.TRUE.)
+            call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, analyticalJac, FaceComputeQdot, Mortar=.TRUE.)
+         else
+            call f % storage(1) % Construct(NDIM, f % Nf, f % NelLeft , computeGradients, analyticalJac, FaceComputeQdot)
+            call f % storage(2) % Construct(NDIM, f % Nf, f % NelRight, computeGradients, analyticalJac, FaceComputeQdot)
+         end if
       end do
 !$omp end parallel do
 
@@ -6815,7 +8074,6 @@ end subroutine HexMesh_pAdapt_MPI
 
 
    end subroutine HexMesh_Assign
-
    subroutine HexMesh_UpdateHOArrays(self)
       implicit none
       !-arguments-----------------------------------------
@@ -6914,8 +8172,8 @@ end subroutine HexMesh_pAdapt_MPI
 call elementMPIList % destruct 
 
    end subroutine HexMesh_UpdateHOArrays
-   
-!
+
+   !
 !////////////////////////////////////////////////////////////////////////
 !  Multi-level Runge-Kutta (MLRK): element levels and per-level lists
 !
@@ -7003,7 +8261,7 @@ call elementMPIList % destruct
       real (kind=RP)                , intent(in)      :: maxCFLInterf
 
       !-local variable-----------------------------------------
-      integer          :: eID, level, i, j, d, fID, nb, lev
+      integer          :: eID, level, i, j, d, fID, nb, lev, m
       integer          :: ierr                     ! Error for MPI calls
       real(kind=RP)    :: dtRatio, cfl
       real(kind=RP)    :: maxc, minc
@@ -7079,6 +8337,15 @@ call elementMPIList % destruct
                   if ( nb .eq. eID ) nb = mesh % faces(fID) % elementIDs(2)
                   if ( nb .gt. 0 ) lev = max(lev, self % depthLevel(d-1,nb))    ! 0 (HMESH_NONE) on boundary faces
                end if
+               ! A big mortar face holds no neighbour: the small elements are behind its small faces
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        lev = max(lev, self % depthLevel(d-1,nb))
+                     end if
+                  end do
+               end if
             end do
             self % depthLevel(d,eID) = lev
          end do
@@ -7086,7 +8353,7 @@ call elementMPIList % destruct
       call MultiLevel_RK_ExchangeRemoteLevels(self, mesh)
 
       do d = 0, ML_MAXDEPTH
-         call buildDepthLists(self % depthLevel(d,:), self % depth(d))
+         call buildDepthLists(d, self % depthLevel(d,:), self % depth(d))
       end do
 
       ! Number of elements per level over all ranks
@@ -7138,7 +8405,8 @@ call elementMPIList % destruct
    contains
 
    ! Lists of one halo depth, from the level of every element at that depth
-   subroutine buildDepthLists(levels, lists)
+   subroutine buildDepthLists(d, levels, lists)
+      integer,               intent(in)    :: d
       integer,               intent(in)    :: levels(:)
       type(MLRK_DepthLists), intent(inout) :: lists
       integer, allocatable :: key(:), faceLevel(:)
@@ -7160,6 +8428,23 @@ call elementMPIList % destruct
          faceLevel(f) = 0
          if (e(1) > 0) faceLevel(f) = levels(e(1))
          if (e(2) > 0) faceLevel(f) = max(faceLevel(f), levels(e(2)))
+      end do
+#ifdef _HAS_MPI_
+      ! Mortar fluxes across ranks are computed by the small side and sent to the big side: both ranks
+      ! compute the face at the level of the element across it as well
+      if ( allocated(self % MPIfaceRemoteLevel) ) then
+         do k = 1, size(mesh % faces_mpi)
+            f = mesh % faces_mpi(k)
+            if (mesh % faces(f) % MortarType .ne. MORTAR_NONE) faceLevel(f) = max(faceLevel(f), self % MPIfaceRemoteLevel(d,f))
+         end do
+      end if
+#endif
+      ! The small faces of a mortar are computed through the big face, so it must be in their lists
+      do f = 1, size(mesh % faces)
+         if (mesh % faces(f) % MortarType .ne. MORTAR_BIG) cycle
+         do k = 1, 4
+            if (mesh % faces(f) % Mortar(k) .ne. 0) faceLevel(f) = max(faceLevel(f), faceLevel(mesh % faces(f) % Mortar(k)))
+         end do
       end do
       call filterFaces([(f, f=1,size(mesh % faces))], faceLevel, lists % fID, lists % n(:,ML_F))
       call filterFaces(mesh % faces_interior, faceLevel, lists % fID_Interior, lists % n(:,ML_F_INTERIOR))
@@ -7252,11 +8537,14 @@ call elementMPIList % destruct
          call mpi_isend(buffers(k) % send, nv*nFaces, MPI_INT, domain-1, DEFAULT_TAG, MPI_COMM_WORLD, reqs(nShared+k), ierr)
       end do
       call mpi_waitall(2*nShared, reqs, MPI_STATUSES_IGNORE, ierr)
+      ! A big mortar face has one entry per remote small element: keep the highest level
+      self % MPIfaceRemoteLevel = 0
       do k = 1, nShared
          domain = mesh % MPIfaces % listDomain(k)
          do mpifID = 1, mesh % MPIfaces % faces(domain) % no_of_faces
             fID = mesh % MPIfaces % faces(domain) % faceIDs(mpifID)
-            self % MPIfaceRemoteLevel(:,fID) = buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID)
+            self % MPIfaceRemoteLevel(:,fID) = max(self % MPIfaceRemoteLevel(:,fID), &
+                                                   buffers(k) % recv(nv*(mpifID-1)+1:nv*mpifID))
          end do
       end do
 #endif
@@ -7272,7 +8560,7 @@ call elementMPIList % destruct
       integer              , intent(in)      :: level
       integer              , intent(inout)   :: counterOMP(self % nLevel, mesh % no_of_elements)
 
-      integer              :: eID, i, fID, nb
+      integer              :: eID, i, fID, nb, m
       logical              :: hasNeighbourAtLevel, haveRemote
       integer, allocatable :: levelOld(:)
 
@@ -7306,6 +8594,14 @@ call elementMPIList % destruct
                   if ( nb .gt. 0 ) then
                      if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
                   end if
+               end if
+               if ( mesh % faces(fID) % MortarType .eq. MORTAR_BIG ) then
+                  do m = 1, 4
+                     if ( mesh % faces(fID) % Mortar(m) .ne. 0 ) then
+                        nb = mesh % faces(mesh % faces(fID) % Mortar(m)) % elementIDs(2)
+                        if ( levelOld(nb) .eq. level ) hasNeighbourAtLevel = .true.
+                     end if
+                  end do
                end if
             end do
             if (hasNeighbourAtLevel) then
@@ -7689,4 +8985,148 @@ call elementMPIList % destruct
       intersect = .true.
 
    end function intersect
+
+   subroutine GetSmallFacesRotation(bigFace, smallFaces, nodes, rotations, change_pos, isLocal)
+      !---------------------------------------------------------
+      ! Rotation (0..7) of the small faces of a 4:1 mortar with
+      ! respect to the big face.
+      !
+      ! Each corner is tagged with its quadrant around the face
+      ! centre, from the signs of its coordinates (a,b) along the
+      ! two axes of the big face, d = a*t1 + b*t2 (+ normal part):
+      ! quad = 2*(a > 0) + (b > 0).
+      ! (a,b) are the contravariant components, so the tags are
+      ! right for any parallelogram, also stretched and skewed
+      ! ones. Only signs are used, so no tolerance is needed.
+      !
+      ! The quarter of a small face (Mortarpos) is the quadrant
+      ! of its centre, and its rotation is
+      ! faceRotation(BIGQUAD, tags of its corners).
+      ! The centre of the small face must also be close to the
+      ! centre of that quarter (loose tolerance, curved faces
+      ! allowed): a small face that does not lie on the big face
+      ! (wrong mortar connectivity) is rejected.
+      ! Small faces on another MPI process are skipped.
+      !---------------------------------------------------------
+      implicit none
+      type(Face), intent(inout)  :: bigFace
+      type(Face), intent(in)     :: smallFaces(4)
+      type(Node), intent(in)     :: nodes(:)
+      integer,    intent(out)    :: rotations(4)
+      logical,    intent(inout)  :: change_pos
+      logical,    intent(in), optional :: isLocal(4)
+
+      ! Corner tags of a quarter of the big face: (-,-), (+,-), (+,+), (-,+)
+      integer, parameter :: BIGQUAD(4) = [0, 2, 3, 1]
+      ! Quarter (Mortarpos) from the quadrant of the small face centre
+      integer, parameter :: POS_FROM_QUAD(0:3) = [1, 3, 2, 4]
+
+      real(kind=RP) :: xc(3,4), xcB(3), t1(3), t2(3), nB(3)
+      real(kind=RP) :: xs(3,4), xcS(3), xq(3), xi, eta, tol, dist
+      integer       :: quad(4), q, pos, i, k, s
+      logical       :: local(4)
+
+      local = .true.
+      if (present(isLocal)) local = isLocal
+
+      ! Big face corners, centre and in-plane axes
+      do i = 1, 4
+         xc(:,i) = nodes(bigFace % nodeIDs(i)) % x
+      end do
+      xcB = 0.25_RP * sum(xc, dim=2)
+      t1  = (xc(:,2) - xc(:,1)) + (xc(:,3) - xc(:,4))   ! along corner 1 -> 2
+      t2  = (xc(:,4) - xc(:,1)) + (xc(:,3) - xc(:,2))   ! along corner 1 -> 4
+      nB  = Cross(t1, t2)                               ! normal (|nB| = area factor)
+
+      ! Sanity check: the big face corners must give exactly BIGQUAD
+      if (any(CornerQuadrants(xc, xcB) /= BIGQUAD)) then
+         error stop "GetSmallFacesRotation: degenerate big mortar face"
+      end if
+
+      ! Tolerance for the quarter centres: they are at least half the
+      ! smallest edge apart
+      tol = 0.25_RP * min( norm2(xc(:,2)-xc(:,1)), norm2(xc(:,3)-xc(:,2)), &
+                           norm2(xc(:,4)-xc(:,3)), norm2(xc(:,1)-xc(:,4)) )
+
+      rotations  = -1
+      change_pos = .FALSE.
+
+      do s = 1, 4
+
+         if (.not. local(s)) then
+            rotations(s) = 0
+            cycle
+         end if
+
+         do i = 1, 4
+            xs(:,i) = nodes(smallFaces(s) % nodeIDs(i)) % x
+         end do
+         xcS = 0.25_RP * sum(xs, dim=2)
+
+         ! Quarter of the big face that holds this small face
+         q   = Quadrant(xcS - xcB)
+         pos = POS_FROM_QUAD(q)
+
+         ! The small face must lie on that quarter: its centre is the
+         ! bilinear map of the big face at (xi,eta) = (+-1/2, +-1/2)
+         xi  = merge(0.5_RP, -0.5_RP, q >= 2)
+         eta = merge(0.5_RP, -0.5_RP, mod(q,2) == 1)
+         xq  = 0.25_RP * ( (1-xi)*(1-eta)*xc(:,1) + (1+xi)*(1-eta)*xc(:,2) &
+                         + (1+xi)*(1+eta)*xc(:,3) + (1-xi)*(1+eta)*xc(:,4) )
+         dist = norm2(xcS - xq)
+         if (dist > tol) then
+            write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' does not lie on the big face: ', &
+                             'distance to the centre of quarter ', pos, ' = ', dist, ' > ', tol
+            cycle      ! rotations(s) = -1: the caller stops
+         end if
+         if (smallFaces(s) % Mortarpos /= pos) then
+
+            write(STD_OUT,*) 'GetSmallFacesRotation: small face ', s, ' has Mortarpos = ', smallFaces(s) % Mortarpos, &
+                                        ' but lies on quarter ', pos
+            error stop "4:1 mortar: Mortarpos does not match the position of the small face"
+            
+         end if
+
+         ! Corner tags of the small face: the four quadrants must all appear
+         quad = CornerQuadrants(xs, xcS)
+         if (.not. all([(any(quad == k), k = 0, 3)])) then
+            write(STD_OUT,*) 'GetSmallFacesRotation: degenerate corner quadrants for small face ', s, ':', quad
+            cycle      ! rotations(s) = -1: the caller stops
+         end if
+
+         rotations(s) = faceRotation(BIGQUAD, quad)
+
+      end do
+
+   contains
+
+      integer pure function Quadrant(d)
+!
+!        Signs of the components (a,b) of d = a*t1 + b*t2 (+ normal part):
+!        (d x t2).nB = a |nB|^2 and (t1 x d).nB = b |nB|^2. Projecting on
+!        t1 and t2 instead (dot products) gives the wrong signs when the
+!        face is stretched and skewed: |t1.t2| > min(|t1|^2, |t2|^2).
+!
+         real(kind=RP), intent(in) :: d(3)
+         Quadrant = 2*merge(1, 0, dot_product(Cross(d, t2), nB) > 0.0_RP) &
+                  +   merge(1, 0, dot_product(Cross(t1, d), nB) > 0.0_RP)
+      end function Quadrant
+
+      pure function Cross(u, v) result(w)
+         real(kind=RP), intent(in) :: u(3), v(3)
+         real(kind=RP)             :: w(3)
+         w = [u(2)*v(3) - u(3)*v(2), u(3)*v(1) - u(1)*v(3), u(1)*v(2) - u(2)*v(1)]
+      end function Cross
+
+      pure function CornerQuadrants(x, xcen) result(q)
+         real(kind=RP), intent(in) :: x(3,4), xcen(3)
+         integer                   :: q(4)
+         integer                   :: c
+         do c = 1, 4
+            q(c) = Quadrant(x(:,c) - xcen)
+         end do
+      end function CornerQuadrants
+
+   end subroutine GetSmallFacesRotation
+
 END MODULE HexMeshClass

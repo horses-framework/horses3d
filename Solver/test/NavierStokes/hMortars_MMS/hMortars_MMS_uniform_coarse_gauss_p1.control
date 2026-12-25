@@ -1,0 +1,65 @@
+!
+! Control case for hMortars_MMS_conv_gauss_p1.control: same solution and settings on a CONFORMING uniform
+! mesh with the coarse-band element size (41 x 40 x 1 elements, h = 0.146 x 0.15 x 1). No hanging nodes.
+! Mesh generated with horses3d-meshes/cartesian-box:
+!     python3 generate_cartesian_box_mesh.py 41 40 1 -o MESH/cartesian_box_41_40_1.msh
+!
+Flow equations        = "NS"
+mesh file name        = "MESH/cartesian_box_41_40_1.msh"
+periodic relative tolerance = .true.
+
+Polynomial order      = 1
+Discretization nodes  = "Gauss"
+
+solution file name    = "RESULTS/hMortars_MMS_uniform_coarse_gauss_p1.hsol"
+restart file name     = "RESULTS/hMortars_MMS_uniform_coarse_gauss_p1.hsol"
+restart               = .false.
+
+simulation type       = time-accurate
+final time            = 1.0
+cfl                   = 0.3
+dcfl                  = 0.3
+Number of time steps  = 10000000
+Output Interval       = 1000
+autosave mode         = time
+autosave interval     = 0.1
+
+Number of plot points = 5
+Convergence tolerance = 1.d-10
+
+mach number           = 0.3
+Reynolds number       = 1600.0
+AOA theta             = 0.0
+AOA phi               = 0.0
+
+riemann solver        = roe
+
+#define boundary front
+  type = periodic
+  coupled boundary = back
+#end
+
+#define boundary back
+  type = periodic
+  coupled boundary = front
+#end
+
+#define boundary left
+  type = periodic
+  coupled boundary = right
+#end
+
+#define boundary right
+  type = periodic
+  coupled boundary = left
+#end
+
+#define boundary top
+  type = periodic
+  coupled boundary = bottom
+#end
+
+#define boundary bottom
+  type = periodic
+  coupled boundary = top
+#end
