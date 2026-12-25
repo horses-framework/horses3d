@@ -1,0 +1,2 @@
+# ExactRiemannSolver is in the multiphase physics library
+COMPONENT_LIBS = -L$(HOME_DIR)/lib -lphysicsmu -lphysicsch
