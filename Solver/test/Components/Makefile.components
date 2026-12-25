@@ -14,6 +14,15 @@ PROG_TEST:=@PROG_NAME
 include $(HOME_DIR)/Makefile
 -include ./make.deps
 
+# Optional build settings for a component test, Navier-Stokes unless its make.deps sets
+# them: COMPONENT_FLAVOUR is the suffix of the module directory, COMPONENT_MACROS the
+# macros and COMPONENT_HORSES_LIBS the solver libraries of that flavour, while
+# COMPONENT_LIBS holds extra libraries a test links besides those.
+COMPONENT_LIBS?=
+COMPONENT_FLAVOUR?=ns
+COMPONENT_MACROS?=
+COMPONENT_HORSES_LIBS?=$(HORSES_LIBS_NS) $(PROBLEM_LIB_NS)
+
 # Include the local include path
 INCLUDE:=-I./include $(INCLUDE)
 
@@ -38,7 +47,7 @@ OBJS_HORSES_CASE_EXEC=$(foreach obj,$(OBJS_HORSES_CASE),./build/$(obj).o)
 allComponents: ./bin/$(PROG_TEST)
 
 ./bin/$(PROG_TEST): mkdirs mkdirsComponents horseslibs $(OBJS_HORSES_CASE) $(OBJS_CASE) ProblemFile1
-	$(FC) $(FFLAGS) -o ./bin/$(PROG_TEST) $(OBJS_HORSES_CASE_EXEC) $(OBJS_CASE_EXEC) $(HORSES_LIBS_NS) $(PROBLEM_LIB_NS) ./build/ProblemFile.o
+	$(FC) $(FFLAGS) -o ./bin/$(PROG_TEST) $(OBJS_HORSES_CASE_EXEC) $(OBJS_CASE_EXEC) $(COMPONENT_LIBS) $(COMPONENT_HORSES_LIBS) ./build/ProblemFile.o
 
 ##################################################
 ##################################################
@@ -46,15 +55,15 @@ allComponents: ./bin/$(PROG_TEST)
 ##################################################
 ##################################################
 $(OBJS_HORSES_CASE): %:
-	$(FC) $(FFLAGS) $(MACROS) $(INCLUDE) $(INCLUDE)_ns $(MOD_FLAG)./include -c $(FILE_HORSES_CASE) -o ./build/$@.o
+	$(FC) $(FFLAGS) $(MACROS) $(COMPONENT_MACROS) $(INCLUDE) $(INCLUDE)_$(COMPONENT_FLAVOUR) $(MOD_FLAG)./include -c $(FILE_HORSES_CASE) -o ./build/$@.o
 
 FILE_HORSES_CASE=$(or $(wildcard $(HOME_DIR)/src/**/$@.f90),$(wildcard $(HOME_DIR)/src/$@.f90))
 
 $(OBJS_CASE): %: ./src/%.f90
-	$(FC) $(FFLAGS) $(MACROS) $(INCLUDE) $(INCLUDE)_ns $(MOD_FLAG)./include -c $< -o ./build/$@.o
+	$(FC) $(FFLAGS) $(MACROS) $(COMPONENT_MACROS) $(INCLUDE) $(INCLUDE)_$(COMPONENT_FLAVOUR) $(MOD_FLAG)./include -c $< -o ./build/$@.o
 
 ProblemFile1: %: $(HOME_DIR)/src/libs/problemfile/ProblemFile.f90
-	$(FC) $(FFLAGS) $(MACROS) $(INCLUDE) $(INCLUDE)_ns $(MOD_FLAG)./include -c $< -o ./build/ProblemFile.o
+	$(FC) $(FFLAGS) $(MACROS) $(COMPONENT_MACROS) $(INCLUDE) $(INCLUDE)_$(COMPONENT_FLAVOUR) $(MOD_FLAG)./include -c $< -o ./build/ProblemFile.o
 
 ####################################################
 ## Extra rules 

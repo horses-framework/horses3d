@@ -144,7 +144,8 @@ COMPONENTS_TEST_CASES="FacePatches \
 		       HexMappings \
  		       MeshConsistency \
 		       NodalStorage \
-		       Sorting"
+		       Sorting \
+		       CahnHilliardLogPotential"
 
 # Components tests that link the multiphase solver
 COMPONENTS_MU_TEST_CASES="MultiphaseInterfacePenalty"

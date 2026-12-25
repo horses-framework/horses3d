@@ -295,6 +295,17 @@ jobs:
           ./horses3d.mu EntropyConservingTest.control
         if: '!cancelled()'
 
+      - name: Run MultiphaseLogarithmicPotential
+        working-directory: ./Solver/test/Multiphase/EntropyConservingTest
+        env:
+          OMP_NUM_THREADS: '1'
+          MKL_NUM_THREADS: '1'
+          OPENBLAS_NUM_THREADS: '1'
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu EntropyConservingTest_log.control
+        if: '!cancelled()'
+
 #
 # 6) RisingBubbleVreman
 # ----------------------------

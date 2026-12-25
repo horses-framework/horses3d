@@ -283,6 +283,24 @@ jobs:
           ./bin/MultiphaseInterfacePenalty MUInterfacePenalty.control
         if: '!cancelled()'
 
+#
+# 8) CAHNHILLIARDLOGPOTENTIAL TEST
+# --------------------------------
+
+      - name: Build CahnHilliardLogPotential
+        working-directory: ./Solver/test/Components/CahnHilliardLogPotential
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run CahnHilliardLogPotential
+        working-directory: ./Solver/test/Components/CahnHilliardLogPotential
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./bin/CahnHilliardLogPotential
+        if: '!cancelled()'
+
 ########################################################################
 #######                         EULER                           ########
 ########################################################################
