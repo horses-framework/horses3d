@@ -105,10 +105,10 @@ module RiemannSolvers_MU
 
          else
 !
-!           Select exact by default
-!           -----------------------
+!           Select central by default
+!           -------------------------
             RiemannSolver => CentralRiemannSolver
-            whichRiemannSolver = RIEMANN_EXACT
+            whichRiemannSolver = RIEMANN_CENTRAL
 
          end if
 
@@ -270,15 +270,16 @@ module RiemannSolvers_MU
 
          uStar = (pR-pL+rhoR*uR*lambdaMinusR-rhoL*uL*lambdaPlusL)/(rhoR*lambdaMinusR - rhoL*lambdaPlusL)
          pStar = pR + rhoR*lambdaMinusR*(uR-uStar)
-         rhoStarL = (rhoL*lambdaPlusL)/(uStar-lambdaMinusL)
-         rhoStarR = (rhoR*lambdaMinusR)/(uStar - lambdaPlusR)
-
+!
+!        Evaluate the star density only on the side selected by uStar.
          if ( uStar .ge. 0.0_RP ) then
+            rhoStarL = (rhoL*lambdaPlusL)/(uStar-lambdaMinusL)
             rhoStar = rhoStarL
             vStar   = vL
             wStar   = wL
 
          else
+            rhoStarR = (rhoR*lambdaMinusR)/(uStar - lambdaPlusR)
             rhoStar = rhoStarR
             vStar   = vR
             wStar   = wR

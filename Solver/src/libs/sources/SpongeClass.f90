@@ -650,7 +650,7 @@ Module SpongeClass  !
         refs(V_REF)     = refValues      % V
         refs(T_REF)     = 0.0_RP
         refs(MACH_REF)  = 0.0_RP
-#elif defined(Multiphase)
+#elif defined(MULTIPHASE)
         refs = 0.0_RP
 #elif defined(ACOUSTIC)
         refs(GAMMA_REF) = thermodynamics % gamma

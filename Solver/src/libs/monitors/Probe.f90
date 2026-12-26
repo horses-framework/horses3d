@@ -261,7 +261,10 @@ module ProbeClass
 !        ---------------
 !
          integer        :: i, j, k, ierr
-         real(kind=RP)  :: value, rho_multiphase
+         real(kind=RP)  :: value
+#ifdef MULTIPHASE
+         real(kind=RP)  :: c, sqrtRho
+#endif
          real(kind=RP)  :: var(0:mesh % elements(self % eID) % Nxyz(1),&
                                0:mesh % elements(self % eID) % Nxyz(2),&
                                0:mesh % elements(self % eID) % Nxyz(3)  )
@@ -353,26 +356,30 @@ module ProbeClass
    
             case("velocity")
                do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
-                  rho_multiphase = dimensionless % rho(1) * e % storage % Q(IMC,i,j,k) + dimensionless % rho(2) * (1.0_RP - e % storage % Q(IMC,i,j,k))
-                  var(i,j,k) = sqrt(POW2(Q(IMSQRHOU,i,j,k)) + POW2(Q(IMSQRHOV,i,j,k)) + POW2(Q(IMSQRHOW,i,j,k)))/rho_multiphase
+                  c = min(max(Q(IMC,i,j,k),0.0_RP),1.0_RP)
+                  sqrtRho = sqrt(c * dimensionless % rho(1) + (1.0_RP-c) * dimensionless % rho(2))
+                  var(i,j,k) = sqrt(POW2(Q(IMSQRHOU,i,j,k)) + POW2(Q(IMSQRHOV,i,j,k)) + POW2(Q(IMSQRHOW,i,j,k))) / sqrtRho
                end do         ; end do         ; end do
    
             case("u")
                do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2)  ; do i = 0, e % Nxyz(1) 
-                  rho_multiphase = dimensionless % rho(1) * e % storage % Q(IMC,i,j,k) + dimensionless % rho(2) * (1.0_RP - e % storage % Q(IMC,i,j,k))
-                  var(i,j,k) = Q(IMSQRHOU,i,j,k) / rho_multiphase
+                  c = min(max(Q(IMC,i,j,k),0.0_RP),1.0_RP)
+                  sqrtRho = sqrt(c * dimensionless % rho(1) + (1.0_RP-c) * dimensionless % rho(2))
+                  var(i,j,k) = Q(IMSQRHOU,i,j,k) / sqrtRho
                end do            ; end do             ; end do
    
             case("v")
                do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2)  ; do i = 0, e % Nxyz(1) 
-                  rho_multiphase = dimensionless % rho(1) * e % storage % Q(IMC,i,j,k) + dimensionless % rho(2) * (1.0_RP - e % storage % Q(IMC,i,j,k))
-                  var(i,j,k) = Q(IMSQRHOV,i,j,k) / rho_multiphase
+                  c = min(max(Q(IMC,i,j,k),0.0_RP),1.0_RP)
+                  sqrtRho = sqrt(c * dimensionless % rho(1) + (1.0_RP-c) * dimensionless % rho(2))
+                  var(i,j,k) = Q(IMSQRHOV,i,j,k) / sqrtRho
                end do            ; end do             ; end do
    
             case("w")
                do k = 0, e % Nxyz(3) ; do j = 0, e % Nxyz(2)  ; do i = 0, e % Nxyz(1) 
-                  rho_multiphase = dimensionless % rho(1) * e % storage % Q(IMC,i,j,k) + dimensionless % rho(2) * (1.0_RP - e % storage % Q(IMC,i,j,k))
-                  var(i,j,k) = Q(IMSQRHOW,i,j,k) / rho_multiphase
+                  c = min(max(Q(IMC,i,j,k),0.0_RP),1.0_RP)
+                  sqrtRho = sqrt(c * dimensionless % rho(1) + (1.0_RP-c) * dimensionless % rho(2))
+                  var(i,j,k) = Q(IMSQRHOW,i,j,k) / sqrtRho
                end do            ; end do             ; end do
 
             case("concentration")
