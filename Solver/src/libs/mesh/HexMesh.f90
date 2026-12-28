@@ -7171,7 +7171,8 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
             allocate(e % geom % dWall(0:e % Nxyz(1), 0:e % Nxyz(2), 0:e % Nxyz(3)))
             if( self% IBM% active ) then
                allocate(e % geom % normal(NDIM, 0:e % Nxyz(1), 0:e % Nxyz(2), 0:e % Nxyz(3)))
-               e % geom % dWall = huge(1.0_RP)
+!              Far-field distance: the SA source multiplies dWall**2 by other factors, so it must not overflow
+               e % geom % dWall = huge(1.0_RP)**0.25_RP
             endif
 
             if( .not. self% IBM% active ) then
@@ -7209,7 +7210,7 @@ subroutine HexMesh_ProlongBaseSolutionToFaces(self, nEqn)
             associate(fe => self % faces(eID))
             allocate(fe % geom % dWall(0:fe % Nf(1), 0:fe % Nf(2)))
             if( self% IBM% active ) then
-               fe % geom % dWall = huge(1.0_RP)
+               fe % geom % dWall = huge(1.0_RP)**0.25_RP
             endif
             
             if( .not. self% IBM% active ) then

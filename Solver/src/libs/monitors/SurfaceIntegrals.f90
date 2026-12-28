@@ -518,13 +518,13 @@ module SurfaceIntegrals
       integer,        intent(in)    :: integralType, STLNum, iter
       real(kind=RP),  intent(in)    :: dt
       !-local-variables-------------------------------------------------
-      real(kind=rp), allocatable  :: Qsurf(:,:), U_xsurf(:,:), U_ysurf(:,:), U_zsurf(:,:)
+      real(kind=rp), allocatable  :: Qsurf(:,:,:)
       integer                     :: i, j
       logical                     :: found, autosave
        
       if( .not. IBM% Integral(STLNum)% compute ) return
       
-      allocate( Qsurf(NCONS,IBM% NumOfInterPoints) )
+      allocate( Qsurf(NCONS,IBM% NumOfInterPoints,NumOfVertices + 4) )
       call IBM% BandPoint_state( elements, STLNum, .true. )
  
       if( IBM% stlSurfaceIntegrals(STLNum)% move ) then
@@ -539,16 +539,16 @@ module SurfaceIntegrals
 
       if( .not. MPI_Process% isRoot ) return 
 !$omp parallel
-!$omp do schedule(runtime) private(j,found)
+!$omp do schedule(runtime) private(j,found,Qsurf)
       do i = 1, IBM% stlSurfaceIntegrals(STLNum)% NumOfObjs
 
          do j = 1, NumOfVertices + 4 
             call GetSurfaceState( IBM, IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i), IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% vertices(j), STLNum ) 
-            Qsurf = IBM% BandRegion(STLNum)% Q(:,IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% vertices(j)% nearestPoints)   
+            Qsurf(:,:,j) = IBM% BandRegion(STLNum)% Q(:,IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% vertices(j)% nearestPoints)   
          end do
 
          do j = 1, NumOfVertices + 4
-            IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% vertices(j)% ScalarValue = IntegratedScalarValue( Q                 = Qsurf,                                                         &
+            IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% vertices(j)% ScalarValue = IntegratedScalarValue( Q                 = Qsurf(:,:,j),                                                         &
                                                                                                                 vertex            = IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% vertices(j), &
                                                                                                                 normal            = IBM% stlSurfaceIntegrals(STLNum)% ObjectsList(i)% normal,      &
                                                                                                                 integralType      = integralType,                                                  &
@@ -943,6 +943,12 @@ module SurfaceIntegrals
             outvalue = -(P - pGauge) * normal
             
          case( VISCOUS_FORCE )
+
+            do i = 1, NCONS 
+               Qi(i) = GetInterpolatedValue( Q(i,:), vertex% invPhi, vertex% b, InterpolationType )
+            end do
+
+            P = pressure(Qi)
 
             if( Wallfunction ) then
 #if defined(NAVIERSTOKES) 

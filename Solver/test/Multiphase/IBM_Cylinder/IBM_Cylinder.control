@@ -1,0 +1,56 @@
+/* IBM test: multiphase solver */
+Mesh file name = "MESH/IBMCylinderBox.msh"
+stl file name = "cylinder"
+Solution file name = "RESULTS/IBM_Cylinder.hsol"
+Restart = .false.
+Restart file name = RESULTS/IBM_Cylinder.hsol
+reference velocity (m/s) = 1.0
+velocity direction = [1.0, 0.0, 0.0]
+gravity acceleration (m/s^2) = 0.0
+gravity direction = [0.0, -1.0, 0.0]
+Number of fluids (1/2) = 2
+fluid 1 density (kg/m^3) = 1.0
+fluid 2 density (kg/m^3) = 5.0
+fluid 1 viscosity (Pa.s) = 0.025
+fluid 2 viscosity (Pa.s) = 0.05
+chem characteristic time (s) = 1.0e+14
+interface width (m) = 0.0424
+Interface tension (N/m) = 0.00025
+artificial compressibility factor = 1000.0
+Polynomial order = 3
+Discretization nodes = Gauss-Lobatto
+Riemann solver = Exact
+Viscous discretization = BR1
+Cahn-Hilliard discretization = BR1
+Penalty parameter = 1.0
+Time integration = Explicit
+Compute time derivative after timestep = .true.
+dt = 1.0e-05
+Number of time steps = 10
+Output interval = 1
+Simulation type = time-accurate
+Convergence tolerance = 1.0d-10
+Final time = 10000.0
+
+#define IBM
+  name = Cylinder
+  active = .true.
+  number of objects = 3
+  number of interpolation points = 15
+#end
+
+#define boundary Left
+   type = InFlow
+#end
+
+#define boundary Right
+   type = OutFlow
+#end
+
+#define boundary Top__Bottom
+   type = FreeSlipWall
+#end
+
+#define boundary Front__Back
+   type = FreeSlipWall
+#end

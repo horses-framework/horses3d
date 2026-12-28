@@ -1,0 +1,46 @@
+/* IBM test: NSSA solver */
+Flow equations        = "NSSA"
+mesh file name        = "MESH/IBMCylinderBox.msh"
+stl file name         = "cylinder"
+polynomial order      = 3
+Number of time steps  = 10
+Output Interval       = 1
+Convergence tolerance = 1.d-10
+cfl                   = 0.1d0
+dcfl                  = 0.1d0
+mach number           = 0.2d0
+Reynolds number       = 40.0d0
+reference temperature (k) = 300.0d0
+discretization nodes  = Gauss-Lobatto
+solution file name    = "RESULTS/IBM_Cylinder_SA.hsol"
+save gradients with solution = .false.
+restart               = .false.
+restart file name     = "RESULTS/IBM_Cylinder_SA.hsol"
+riemann solver        = "lax-friedrichs"
+viscous discretization = "BR1"
+simulation type       = time-accurate
+time integration      = explicit
+
+#define IBM
+  name = Cylinder
+  active = .true.
+  number of objects = 3
+  number of interpolation points = 15
+  distance = .true.
+#end
+
+#define boundary Left
+   type = InFlow
+#end
+
+#define boundary Right
+   type = OutFlow
+#end
+
+#define boundary Top__Bottom
+   type = FreeSlipWall
+#end
+
+#define boundary Front__Back
+   type = FreeSlipWall
+#end

@@ -129,7 +129,6 @@ module SurfaceMonitorClass
          self % marker = -1
          if( mesh% IBM% active ) then                
             do STLNum = 1, mesh% IBM% NumOfSTL
-               if( mesh% IBM% Integral(STLNum)% compute ) cycle
                if( trim(mesh% IBM% STLfilename(STLNum)) .eq. trim(markerName) ) then
                  if( .not. mesh% IBM% ComputeBandRegion ) then
                      write(*,'(A)') "Warning: for surface monitors with IBM, 'band region' must be set '.true.'"
@@ -137,15 +136,19 @@ module SurfaceMonitorClass
                   end if
                   self% marker = STLNum    
                   self% IBM    = .true.
-                  mesh% IBM% Integral(STLNum)% compute = .true.
-                  mesh% IBM% Integral(STLNum)% ListComputed = .false.
-                  if( MPI_Process% isRoot ) then 
-                     call mesh% IBM% stlSurfaceIntegrals(STLNum)% ReadTessellation( mesh% IBM% STLfilename(STLNum) )
-                     if( mesh% IBM% ClipAxis .ne. 0 ) call mesh% IBM% stlSurfaceIntegrals(STLNum)% Clip( mesh% IBM% minCOORDS, mesh% IBM% maxCOORDS, mesh% IBM% ClipAxis, .false. )
-                     call mesh% IBM% stlSurfaceIntegrals(STLNum)% SetIntegrationPoints()
-                     call mesh% IBM% stlSurfaceIntegrals(STLNum)% SetIntegration( mesh% IBM% NumOfInterPoints )                        
+!                 The STL integration data are shared by all the monitors of this STL
+                  if( .not. mesh% IBM% Integral(STLNum)% compute ) then
+                     if( MPI_Process% isRoot ) then 
+                        call mesh% IBM% stlSurfaceIntegrals(STLNum)% ReadTessellation( mesh% IBM% STLfilename(STLNum) )
+                        if( mesh% IBM% ClipAxis .ne. 0 ) call mesh% IBM% stlSurfaceIntegrals(STLNum)% Clip( mesh% IBM% minCOORDS, mesh% IBM% maxCOORDS, mesh% IBM% ClipAxis, .false. )
+                        call mesh% IBM% stlSurfaceIntegrals(STLNum)% SetIntegrationPoints()
+                        call mesh% IBM% stlSurfaceIntegrals(STLNum)% SetIntegration( mesh% IBM% NumOfInterPoints )                        
+                     end if
+!                    SetIntegration returns early once compute is set
+                     call mesh% IBM% SetIntegration( STLNum )                  
+                     mesh% IBM% Integral(STLNum)% compute = .true.
+                     mesh% IBM% Integral(STLNum)% ListComputed = .false.
                   end if
-                  call mesh% IBM% SetIntegration( STLNum )                  
                   exit
                end if
             end do

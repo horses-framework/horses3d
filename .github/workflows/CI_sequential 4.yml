@@ -58,6 +58,7 @@ jobs:
         with:
           repository: horses-framework/horses3d-meshes
           path: horses3d-meshes
+          lfs: true
 
       - name: Install Gmsh
         run: |
@@ -209,6 +210,194 @@ jobs:
           ./horses3d.ns MeshInterpolation_source.control
           ./horses.tools MeshInterpolation_tool.control
           ./horses3d.ns MeshInterpolation_check.control
+        if: '!cancelled()'
+
+# 6) IBM tests on a coarse Cartesian background mesh
+# ---------------------------------------------------
+#    Mesh (cartesian-box) and STL surfaces (ibm-cylinder) come from horses3d-meshes (see the top of the file).
+#    IBM_Cylinder_Monitors: IBM surface monitors, band region, distance, clip axis, AAB, plots
+      - name: Generate IBM_Cylinder_Monitors mesh
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_Monitors
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build IBM_Cylinder_Monitors
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_Monitors/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IBM_Cylinder_Monitors
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_Monitors
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns IBM_Cylinder_Monitors.control
+        if: '!cancelled()'
+
+#    IBM_Cylinder_SemiImplicit: semi-implicit IBM source with explicit RK3
+      - name: Generate IBM_Cylinder_SemiImplicit mesh
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_SemiImplicit
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build IBM_Cylinder_SemiImplicit
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_SemiImplicit/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IBM_Cylinder_SemiImplicit
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_SemiImplicit
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns IBM_Cylinder_SemiImplicit.control
+        if: '!cancelled()'
+
+#    IBM_Cylinder_WallFunction: IBM wall function
+      - name: Generate IBM_Cylinder_WallFunction mesh
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_WallFunction
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build IBM_Cylinder_WallFunction
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_WallFunction/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IBM_Cylinder_WallFunction
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_WallFunction
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns IBM_Cylinder_WallFunction.control
+        if: '!cancelled()'
+
+#    IBM_MovingBodies: two moving STLs (rotation, translation) with monitors
+      - name: Generate IBM_MovingBodies mesh
+        working-directory: ./Solver/test/NavierStokes/IBM_MovingBodies
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+          python3 "$HORSES3D_MESHES_DIR/ibm-cylinder/small_cylinder.py" -o MESH/smallcyl.stl
+        if: '!cancelled()'
+
+      - name: Build IBM_MovingBodies
+        working-directory: ./Solver/test/NavierStokes/IBM_MovingBodies/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IBM_MovingBodies
+        working-directory: ./Solver/test/NavierStokes/IBM_MovingBodies
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns IBM_MovingBodies.control
+        if: '!cancelled()'
+
+#    IBM_Cylinder_BDF: implicit BDF with the analytical IBM Jacobian
+      - name: Generate IBM_Cylinder_BDF mesh
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_BDF
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build IBM_Cylinder_BDF
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_BDF/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IBM_Cylinder_BDF
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_BDF
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ns IBM_Cylinder_BDF.control
+        if: '!cancelled()'
+
+#    IBM_Cylinder_SA: IBM with the Spalart-Allmaras solver
+      - name: Generate IBM_Cylinder_SA mesh
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_SA
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build IBM_Cylinder_SA
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_SA/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IBM_Cylinder_SA
+        working-directory: ./Solver/test/NavierStokes/IBM_Cylinder_SA
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.nssa IBM_Cylinder_SA.control
+        if: '!cancelled()'
+
+#    IncompressibleNS_IBM_Cylinder: IBM with the incompressible NS solver
+      - name: Generate IncompressibleNS_IBM_Cylinder mesh
+        working-directory: ./Solver/test/IncompressibleNS/IBM_Cylinder
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build IncompressibleNS_IBM_Cylinder
+        working-directory: ./Solver/test/IncompressibleNS/IBM_Cylinder/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run IncompressibleNS_IBM_Cylinder
+        working-directory: ./Solver/test/IncompressibleNS/IBM_Cylinder
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.ins IBM_Cylinder.control
+        if: '!cancelled()'
+
+#    Multiphase_IBM_Cylinder: IBM with the multiphase solver
+      - name: Generate Multiphase_IBM_Cylinder mesh
+        working-directory: ./Solver/test/Multiphase/IBM_Cylinder
+        run: |
+          mkdir -p MESH
+          "$GMSH_PYTHON" "$HORSES3D_MESHES_DIR/cartesian-box/generate_cartesian_box_mesh.py" 36 30 1 --xlim -3.5 8.5 --ylim -4.5 5.5 --zlim 0.001 0.102 -o MESH/IBMCylinderBox.msh
+          cp "$HORSES3D_MESHES_DIR/ibm-cylinder/cylinder.stl" MESH/
+        if: '!cancelled()'
+
+      - name: Build Multiphase_IBM_Cylinder
+        working-directory: ./Solver/test/Multiphase/IBM_Cylinder/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: '!cancelled()'
+
+      - name: Run Multiphase_IBM_Cylinder
+        working-directory: ./Solver/test/Multiphase/IBM_Cylinder
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu IBM_Cylinder.control
         if: '!cancelled()'
 
 # CHECK CODE COVERAGE

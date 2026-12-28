@@ -1,0 +1,61 @@
+/* IBM test: IBM_Cylinder_WallFunction */
+Flow equations        = "NS"
+mesh file name        = "MESH/IBMCylinderBox.msh"
+Polynomial order      = 3
+Number of time steps  = 10
+Output Interval       = 1
+mach number           = 0.2d0
+Reynolds number       = 40.0d0
+solution file name    = "RESULTS/IBM_Cylinder_WallFunction.hsol"
+save gradients with solution = .false.
+restart               = .false.
+restart file name     = "RESULTS/IBM_Cylinder_WallFunction.hsol"
+riemann solver        = "lax-friedrichs"
+viscous discretization = "BR1"
+convergence tolerance = 1.0d-12
+cfl                   = 0.1d0
+dcfl                  = 0.1d0
+stl file name         = "cylinder"
+wall function         = "standard"
+
+#define IBM
+  name = Cylinder
+  active = .true.
+  target y plus = 30.0
+  number of objects = 3
+  number of interpolation points = 15
+  intepolation = idw
+  clip axis = 3
+#end
+
+#define boundary Left
+   type = InFlow
+#end
+
+#define boundary Right
+   type = OutFlow
+#end
+
+#define boundary Top__Bottom
+   type = FreeSlipWall
+#end
+
+#define boundary Front__Back
+   type = FreeSlipWall
+#end
+
+#define surface monitor 1
+   Name = cd
+   Marker = cylinder
+   Variable = drag
+   Direction = [1.0, 0.0, 0.0]
+   Reference surface = 1.0
+#end
+
+#define surface monitor 2
+   Name = fvisc
+   Marker = cylinder
+   Variable = viscous-force
+   Direction = [1.0, 0.0, 0.0]
+   Reference surface = 1.0
+#end
