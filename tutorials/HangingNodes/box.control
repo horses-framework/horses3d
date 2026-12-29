@@ -1,0 +1,38 @@
+! Uniform flow through hanging nodes: the residuals must stay at round-off level.
+Flow equations        = "NS"
+mesh file name        = "MESH/BOX_mesh.h5"
+
+Polynomial order      = 2
+Discretization nodes  = "Gauss"
+Riemann solver        = "roe"
+Viscous discretization = "BR1"
+
+solution file name    = "RESULTS/BOX.hsol"
+restart               = .false.
+restart file name     = "RESULTS/BOX.hsol"   ! mandatory, also without restart
+
+simulation type       = "time-accurate"
+explicit method       = "RK3"
+dt                    = 1.0d-3
+final time            = 100.0
+Number of time steps  = 50
+Output interval       = 10
+Convergence tolerance = 1.d-10
+partitioning          = "SFC"
+
+Mach number           = 0.2
+Reynolds number       = 1000.0
+AOA theta             = 0.0   ! angle in the x-y plane
+AOA phi               = 0.0   ! angle in the x-z plane
+
+#define boundary left
+  type = inflow
+#end
+
+#define boundary right
+  type = outflow
+#end
+
+#define boundary front__back__bottom__top
+  type = freeslipwall
+#end
