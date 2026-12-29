@@ -137,6 +137,7 @@ TEST_CASES="./Euler/BoxAroundCircle \
 ## 	GENERATE TUTORIALS			##
 ##################################################
 TUTORIAL_CASES="Cylinder \
+                HangingNodes \
                 Wind_Turbine"
 
 COMPONENTS_TEST_CASES="FacePatches \

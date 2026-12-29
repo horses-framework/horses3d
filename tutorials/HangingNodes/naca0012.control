@@ -1,0 +1,48 @@
+! NACA0012 at Re = 1000 with the immersed boundary method on a mesh with hanging nodes.
+Flow equations        = "NS"
+mesh file name        = "MESH/NACA0012_mesh.h5"
+
+Polynomial order      = 2
+Discretization nodes  = "Gauss"
+Riemann solver        = "roe"
+Viscous discretization = "BR1"
+
+solution file name    = "RESULTS/NACA0012.hsol"
+restart               = .false.
+restart file name     = "RESULTS/NACA0012.hsol"   ! mandatory, also without restart
+
+simulation type       = "time-accurate"
+explicit method       = "RK3"
+dt                    = 2.0d-4
+final time            = 100.0
+Number of time steps  = 200
+Output interval       = 20
+Convergence tolerance = 1.d-10
+partitioning          = "SFC"
+
+Mach number           = 0.2
+Reynolds number       = 1000.0
+AOA theta             = 0.0   ! angle in the x-y plane
+AOA phi               = 0.0   ! angle in the x-z plane
+
+stl file name         = "naca0012"   ! MESH/naca0012.stl, without extension
+
+#define IBM
+  name         = naca0012
+  active       = .true.
+  penalization = 1.0d-3
+  describe     = .true.
+  plot mask    = .true.
+#end
+
+#define boundary left
+  type = inflow
+#end
+
+#define boundary right
+  type = outflow
+#end
+
+#define boundary front__back__bottom__top
+  type = freeslipwall
+#end
