@@ -1,9 +1,10 @@
 # Tutorial: Running HORSES3D on meshes with hanging nodes
 
-This tutorial shows how to generate a mesh with hanging nodes and run it with HORSES3D. It has two examples:
+This tutorial shows how to generate a mesh with hanging nodes and run it with HORSES3D. It has three examples:
 
 1. **Box**: uniform flow through a box with a refined region. It runs in seconds and checks that every tool works.
 2. **NACA0012**: an airfoil modelled with the immersed boundary method (IBM), on a mesh refined around its STL surface.
+3. **NACA0012 with Octavarium**: the same airfoil, with a second mesh generator that needs no conversion step.
 
 ## 1. Overview
 
@@ -11,13 +12,22 @@ A mesh has *hanging nodes* when a small element touches a larger neighbour, so s
 
 ![Mesh of the first example. Each colour is a refinement level.](figures/box_mesh.png)
 
-The workflow uses three programs:
+The first two examples use three programs:
 
 | Step | Program | Input | Output |
 |---|---|---|---|
 | 1. Generate the mesh | mesh-adaptation-for-ibm | `.ini` file, STL (optional) | Gmsh mesh, `.msh` |
 | 2. Convert the mesh | HOPR | `.ini` file, `.msh` | HOPR mesh, `.h5` |
 | 3. Run the case | HORSES3D | `.control` file, `.h5`, STL (IBM only) | solution, `.hsol` |
+
+The third example uses Octavarium, which writes the HOPR mesh directly and replaces steps 1 and 2. Which generator to use:
+
+| | mesh-adaptation-for-ibm | Octavarium |
+|---|---|---|
+| Needs an STL | Only to refine around it | Always |
+| Domain | Any box, any number of elements | Cubes, with the size of the longest side of the STL |
+| Refines | Boxes and a layer around the STL | The elements that touch the STL, not boxes |
+| Needs HOPR | Yes | No |
 
 HORSES3D reads hanging nodes only from HOPR meshes. It cannot use the `.msh` file, or the CODA `.h5` file that the generator can also write.
 
@@ -27,24 +37,27 @@ HORSES3D reads hanging nodes only from HOPR meshes. It cannot use the `.msh` fil
 HangingNodes/
 ├── box.control
 ├── naca0012.control
+├── naca0012_octavarium.control
 ├── IBM/
 └── MESH/
     ├── box.ini
     ├── naca0012.ini
     ├── param_gmsh2hopr_box.ini
-    └── param_gmsh2hopr_naca0012.ini
+    ├── param_gmsh2hopr_naca0012.ini
+    └── settings.ini
 ```
 
 ## 2. Installation
 
 You need Linux, CMake (3.12 or newer), gfortran, a C/C++ compiler and HDF5 with its Fortran interface. An MPI library is needed only to run HORSES3D in parallel.
 
-The commands below use three variables. Set them to your own paths, and set them again in every new terminal:
+The commands below use four variables. Set them to your own paths, and set them again in every new terminal:
 
 ```bash
 export HORSES_DIR=$HOME/horses3d
 export ADAPT_DIR=$HOME/mesh-adaptation-for-ibm
 export HOPR_DIR=$HOME/hopr
+export OCT_DIR=$HOME/Octavarium
 ```
 
 ### 2.1 Mesh generator
@@ -95,6 +108,21 @@ make all MODE=RELEASE COMPILER=gfortran COMM=PARALLEL WITH_HDF5=YES
 The user manual lists all the options.
 
 `./configure` also creates the folders of this tutorial and the links to the solver. If you configured HORSES3D before you had this tutorial, run it again.
+
+### 2.4 Octavarium (only for the third example)
+
+It uses the same `HDF5_DIR` as HORSES3D:
+
+```bash
+git clone https://github.com/HatemKsr/Octavarium.git $OCT_DIR
+cd $OCT_DIR
+git checkout 4934dd2890ac3cb1558bffa12381ef3197797b5c
+make FC="gfortran -I$HDF5_DIR/include -L$HDF5_DIR/lib -Wl,--no-as-needed -lhdf5_fortran -lhdf5"
+```
+
+As before, `git checkout` selects the version used to write this tutorial (2 December 2026). The executable is `$OCT_DIR/app/octavarium`.
+
+If the HDF5 compiler wrapper `h5fc` works on your system, a plain `make` is enough.
 
 ## 3. Example 1: box with a refined region
 
@@ -245,7 +273,7 @@ MaxRefinementLevel = 5                 # must be larger than MaxBoxRefinementLev
 
 ![Mesh of the second example: full domain (left) and detail around the airfoil (right).](figures/naca_mesh.png)
 
-**Check:** the final mesh, level 5, has 11 782 elements. Open `NACA0012_MESH_L05.dat` and compare it with the figure. If there are gaps in the refinement around the airfoil, see section 5.3.
+**Check:** the final mesh, level 5, has 11 782 elements. Open `NACA0012_MESH_L05.dat` and compare it with the figure. If there are gaps in the refinement around the airfoil, see section 6.3.
 
 ### 4.2 Convert and run
 
@@ -290,11 +318,79 @@ $HORSES_DIR/Solver/bin/horses2plt RESULTS/NACA0012.hsol MESH/NACA0012_0000000000
 
 This writes `RESULTS/NACA0012.tec`. HORSES3D creates the `.hmesh` file when it runs.
 
-## 5. Creating your own mesh
+## 5. Example 3: NACA0012 with Octavarium
 
-Copy one of the two `.ini` files and change it. Comments start with `#` or `!`. Keywords are not case-sensitive.
+### 5.1 Generate the mesh
 
-### 5.1 Domain and boundaries
+Octavarium always reads the file `settings.ini` of the folder where you run it. It uses the same STL as the second example:
+
+```bash
+cd $HORSES_DIR/tutorials/HangingNodes/MESH
+cp $ADAPT_DIR/ini/naca0012.stl .
+$OCT_DIR/app/octavarium
+```
+
+This takes about one minute and writes `NACA0012_OCT_mesh.h5`, ready for HORSES3D, and `forest.vtk`, which you can open in ParaView. These are the main lines of `settings.ini`:
+
+```
+surface_Filename = "naca0012.stl"
+octmesh_Filename = "NACA0012_OCT_mesh.h5"
+
+trees_xm = 10
+trees_xp = 9
+trees_ym = 0
+trees_yp = 0
+trees_zm = 10
+trees_zp = 10
+
+enable_intersection_refinement = .true.
+intersection_max_cell_size     = 0.03125
+max_points_per_octant          = 1000000000
+```
+
+**Domain.** Octavarium puts the STL in a cube whose side is the longest side of the STL, here 1. The STL is centred in the two shorter directions. The `trees_*` keywords add cubes of the same size on each side: `trees_xm` towards negative x, `trees_xp` towards positive x, and so on. Here the domain is 20 × 1 × 21 cubes: x from -10 to 10, y from 0 to 1 and z from -10.5 to 10.5.
+
+The airfoil spans the whole domain in y because its span is equal to its chord. With a span shorter than the chord, there would be a gap at both ends.
+
+**Refinement.** Every element that touches the surface is divided until its size is at most `intersection_max_cell_size`. The possible sizes are the side of the cube divided by 1, 2, 4, 8... Octavarium takes the first one that is not larger than the value you give.
+
+- **Always set `max_points_per_octant` to a very large number.** This criterion is always active and its default value is 1: it divides the elements until each one holds a single point of the STL, which gives extremely small elements.
+- `min_refinement_level` refines the whole domain. Level 1 is the original cube, level 2 is half its size, and so on.
+- The refinement cannot follow a box, for example to refine the wake. Use the other generator for that.
+- `$OCT_DIR/app/settings.ini` describes all the keywords, and `$OCT_DIR/doc/tutorial.md` explains them.
+
+![Mesh made with Octavarium: full domain (left) and detail around the airfoil (right).](figures/naca_octavarium_mesh.png)
+
+**Check:** the output shows 5873 elements, 906 big master faces and 3624 small slave faces.
+
+### 5.2 Run HORSES3D
+
+HOPR is not needed:
+
+```bash
+cd ..
+mpirun -np 6 ./horses3d.ns naca0012_octavarium.control
+```
+
+The run makes 200 time steps, which take about 2 minutes with 6 processes on a laptop. The control file is that of the second example with other file names. The time step is the same because the smallest elements have the same size.
+
+The boundaries always have these names:
+
+| Face | x min | x max | y min | y max | z min | z max |
+|---|---|---|---|---|---|---|
+| Name | left | right | front | back | bottom | top |
+
+**Check:** HORSES3D shows the same numbers as Octavarium: 906 master mortars and 3624 slave faces.
+
+View the results as in section 4.3, with the file names `RESULTS/NACA0012_OCT.hsol` and `MESH/NACA0012_OCT_0000000000.hmesh`.
+
+## 6. Creating your own mesh with mesh-adaptation-for-ibm
+
+For Octavarium, see section 5.1.
+
+Copy one of the two `.ini` files of the first two examples and change it. Comments start with `#` or `!`. Keywords are not case-sensitive.
+
+### 6.1 Domain and boundaries
 
 | Keyword | Meaning |
 |---|---|
@@ -321,7 +417,7 @@ The six boundaries are assigned **by order**, not by name. You can change the na
 | Face | z min | y min | x max | y max | x min | z max |
 | Name used here | bottom | front | right | back | left | top |
 
-### 5.2 Where to refine
+### 6.2 Where to refine
 
 `WhichMeshRefinement` has four options:
 
@@ -336,7 +432,7 @@ The six boundaries are assigned **by order**, not by name. You can change the na
 
 | Keyword | Meaning |
 |---|---|
-| `IsotropicRefinement` | **Must be `.TRUE.` for HORSES3D** (see 5.4) |
+| `IsotropicRefinement` | **Must be `.TRUE.` for HORSES3D** (see 6.4) |
 | `MaxRefinementLevel` | Final level for the whole mesh or around the geometry |
 | `TessellationMaxEdgeLength` | Used only with an STL, but always mandatory |
 
@@ -360,11 +456,11 @@ The six boundaries are assigned **by order**, not by name. You can change the na
 | `InputGeometryFile` | Path of the STL file |
 | `InputGeometryFileFormat` | `"stl"` |
 | `ElementEnlargementFactor` | Each element is enlarged by this factor before checking if it touches the surface. With 1, only the elements that touch it are refined. Larger values refine a thicker layer. The layer gets thinner at each level, because it depends on the element size |
-| `TessellationMaxEdgeLength` | Sets the search distance around each element (see 5.3) |
+| `TessellationMaxEdgeLength` | Sets the search distance around each element (see 6.3) |
 
 The tool keeps the difference between neighbours to one level, so extra elements appear around the refined regions.
 
-### 5.3 The STL region is not refined
+### 6.3 The STL region is not refined
 
 An element is refined only if there is a facet of the STL within a distance of `2 × TessellationMaxEdgeLength` from its centre. If the value is too small for the size of the elements, **the refinement has gaps or does not happen at all, and there is no error message**. Always look at the mesh before converting it.
 
@@ -374,7 +470,7 @@ An element is refined only if there is a facet of the STL within a distance of `
   - Choose a `TessellationMaxEdgeLength` similar to the element size **inside the box**. In the NACA0012 example that size is 1/2³ = 0.125 and the value is 0.1.
 - With a geometry and no box, choose a value similar to the initial element size.
 
-### 5.4 Why the refinement must be isotropic
+### 6.4 Why the refinement must be isotropic
 
 HORSES3D supports interfaces where one face touches **four** smaller faces. With `IsotropicRefinement = .FALSE.`, the elements are divided in only two directions, and one face touches **two** smaller ones. HOPR converts that mesh without errors, but HORSES3D cannot use it and currently stops with a segmentation fault.
 
@@ -382,7 +478,7 @@ HORSES3D supports interfaces where one face touches **four** smaller faces. With
 
 This has a cost in cases that are almost two-dimensional: the span is refined too. A domain with one element along the span has 2ᴸ elements along it at level L.
 
-### 5.5 Number of elements
+### 6.5 Number of elements
 
 Each level divides an element into 8. An element refined up to level L becomes:
 
@@ -395,7 +491,7 @@ Each level divides an element into 8. An element refined up to level L becomes:
 
 Start with 2 or 3 levels and increase them one by one. It is often better to use a finer initial mesh with fewer levels. The smallest elements also limit the time step of HORSES3D.
 
-### 5.6 Output
+### 6.6 Output
 
 | Keyword | Meaning |
 |---|---|
@@ -405,7 +501,7 @@ Start with 2 or 3 levels and increase them one by one. It is often better to use
 
 Do not run the tool twice at the same time in the same folder, because both runs use the same temporary file.
 
-## 6. Limitations in HORSES3D
+## 7. Limitations in HORSES3D
 
 These apply to meshes with hanging nodes:
 
@@ -419,7 +515,7 @@ These apply to meshes with hanging nodes:
 
 To use a larger time step in the coarse elements, see the method `Multi Level RK3` in the user manual. It supports hanging nodes.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Message or symptom | Cause and solution |
 |---|---|
@@ -429,7 +525,9 @@ To use a larger time step in the coarse elements, see the method `Multi Level RK
 | `Wrong number of BoundaryMark and BoundaryName` | Write the 6 boundary pairs |
 | `INI-File missing necessary keyword: ...` | Add the keyword. `TessellationMaxEdgeLength` is always needed |
 | `Invalid value for MeshDimension` | Use `MeshDimension = 3` |
-| The refinement around the STL is missing or has gaps | See section 5.3 |
+| The refinement around the STL is missing or has gaps | See section 6.3 |
+| Octavarium makes far too many or extremely small elements | Set `max_points_per_octant` to a very large number (see section 5.1) |
+| Octavarium build: `h5fc: ... not found` | Use the `make FC=...` command of section 2.4 |
 | HOPR: `UserDefinedBoundary condition missing` | Add that boundary to the HOPR file |
 | HORSES3D: `HDF5 is not linked correctly` | Compile with `WITH_HDF5=YES` |
 | HORSES3D: `missing entry for keyword: restart file name` | Add it, even if `restart = .false.` |
