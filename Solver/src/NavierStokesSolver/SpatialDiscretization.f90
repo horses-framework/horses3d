@@ -630,6 +630,8 @@ call RotateBackRotaryFacesFlux(mesh, size(mesh % faces_interior), mesh % faces_i
 !$omp do schedule(runtime) private(i,j,k)
             do eID = 1, mesh % no_of_elements
                associate ( e => mesh % elements(eID) )
+               ! Only with particles: S_NS may hold a source stored once (manufactured solution, TE p-adaptation)
+               if ( particles % active ) e % storage % S_NS = 0.0_RP
                do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                ! All terms are calculated indepentenly and overwritten in case one gauss point has more than one contribution
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
@@ -988,6 +990,8 @@ call RotateBackRotaryFacesFlux(mesh, size(mesh % faces_interior), mesh % faces_i
             do lID = 1, depth(0) % n(locLevel,ML_E)
 			   eID = depth(0) % eID(lID)
                associate ( e => mesh % elements(eID) )
+               ! Only with particles: S_NS may hold a source stored once (manufactured solution, TE p-adaptation)
+               if ( particles % active ) e % storage % S_NS = 0.0_RP
                do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                ! All terms are calculated indepentenly and overwritten in case one gauss point has more than one contribution
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
@@ -1318,6 +1322,8 @@ call RotateBackRotaryFacesFlux(mesh, size(mesh % faces_interior), mesh % faces_i
 !$omp do schedule(runtime) private(i,j,k)
             do eID = 1, size(mesh % HO_Elements)
                associate ( e => mesh % elements(mesh % HO_Elements(eID)) )
+               ! Only with particles: S_NS may hold a source stored once (manufactured solution, TE p-adaptation)
+               if ( particles % active ) e % storage % S_NS = 0.0_RP
                do k = 0, e % Nxyz(3)   ; do j = 0, e % Nxyz(2) ; do i = 0, e % Nxyz(1)
                   call UserDefinedSourceTermNS(e % geom % x(:,i,j,k), e % storage % Q(:,i,j,k), t, e % storage % S_NS(:,i,j,k), thermodynamics, dimensionless, refValues)
                   call randomTrip % getTripSource( e % geom % x(:,i,j,k), e % storage % S_NS(:,i,j,k) )
