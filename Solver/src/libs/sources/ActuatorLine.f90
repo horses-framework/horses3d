@@ -854,7 +854,7 @@ contains
 
         do eIndex = 1, size(elementsActuated)
             eID = elementsActuated(eIndex)
-			if (mesh % elements(eID) % MLevel .eq. locLevel) then
+			if (mesh % elements(eID) % MLevel .ge. locLevel) then
             kk = turbineOfElement(eIndex)
 
             do k = 0, mesh % elements(eID) % Nxyz(3)   ; do j = 0, mesh % elements(eID) % Nxyz(2) ; do i = 0, mesh % elements(eID) % Nxyz(1)
@@ -908,7 +908,7 @@ contains
 !$omp do schedule(runtime) private(i,j,k,ii,jj,kk,actuator_source,eID,interp)
         do eIndex = 1, size(elementsActuated)
             eID = elementsActuated(eIndex)
-		  if (mesh % elements(eID) % MLevel .eq. locLevel) then
+		  if (mesh % elements(eID) % MLevel .ge. locLevel) then
             ! only one turbine is associated for one element
             kk = turbineOfElement(eIndex)
 
