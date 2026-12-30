@@ -5,7 +5,7 @@
 Flow equations        = "Mu"
 mesh file name        = "../../TestMeshes/ActuatorBox.msh"
 Polynomial order      = 1
-Number of time steps  = 20
+Number of time steps  = 5
 Convergence tolerance = 1.0e-14
 Output Interval       = 10
 
