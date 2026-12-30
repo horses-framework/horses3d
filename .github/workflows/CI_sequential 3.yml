@@ -417,6 +417,24 @@ jobs:
           ./horses3d.mu MLRK_InterfaceSolution.control
         if: ('!cancelled()')
 
+#
+# 11c) Actuator line force with MLRK, compared with RK3
+# ----------------------------
+      - name: Build MultiphaseMLRK_ActuatorLine
+        working-directory: ./Solver/test/Multiphase/MLRK_ActuatorLine/SETUP
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          make MODE=${{matrix.mode}} COMPILER=${{matrix.compiler}} COMM=${{matrix.comm}} ENABLE_THREADS=${{matrix.enable_threads}} WITH_MKL=${{matrix.mkl}} EXTRA_FFLAGS="${{ env.EXTRA_COV }}"
+        if: ('!cancelled()')
+
+      - name: Run MultiphaseMLRK_ActuatorLine
+        working-directory: ./Solver/test/Multiphase/MLRK_ActuatorLine
+        run: |
+          source /opt/intel/oneapi/setvars.sh || true
+          ./horses3d.mu RK3.control # reference for MLRK.control
+          ./horses3d.mu MLRK.control
+        if: ('!cancelled()')
+
 ########################################################################
 #######                      INCOMPRESSIBLE                     ########
 ########################################################################
